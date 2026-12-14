@@ -10,6 +10,7 @@ import {
   maskHiddenTests,
 } from './executionSecurity.js';
 import { isLanguageSupported, detectLanguageFromPath } from './languageRuntimes.js';
+import { computeSourceHash } from '../../utils/sourceHash.js';
 
 function getUniversityId(user) {
   return (user?.universityId?._id || user?.universityId)?.toString();
@@ -118,7 +119,20 @@ export class ExecutionService {
         throw err;
       }
 
-      testCases = assignment.testCases || [];
+      if (workspace.exerciseId) {
+        const ex = (assignment.exercises || []).find(
+          (item) => item._id.toString() === workspace.exerciseId.toString()
+        );
+        if (!ex) {
+          const err = new Error('Referenced exercise not found in lab');
+          err.statusCode = 404;
+          throw err;
+        }
+        testCases = ex.testCases || [];
+      } else {
+        testCases = assignment.testCases || [];
+      }
+
       if (testCases.length === 0) {
         const err = new Error('This assignment has no configured test cases');
         err.statusCode = 400;
@@ -127,12 +141,19 @@ export class ExecutionService {
     }
 
     // 6. Create ExecutionJob document
+    const sourceHash = computeSourceHash({
+      programmingLanguage: language,
+      files: snapshotFiles,
+    });
+
     const job = await ExecutionJob.create({
       universityId: workspace.universityId,
       userId: user._id,
       workspaceId: workspace._id,
       assignmentId: workspace.assignmentId || null,
+      exerciseId: workspace.exerciseId || null,
       sourceRevision,
+      sourceHash,
       programmingLanguage: language,
       mode,
       status: 'QUEUED',

@@ -1,106 +1,100 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { Settings, Save, CheckCircle2, Shield, Cpu, Sliders } from 'lucide-react';
+import { superAdminService } from '../../services/superAdminService';
+import { Settings, Cpu, RefreshCw, AlertCircle, Shield } from 'lucide-react';
 
 export default function SuperAdminSettingsPage() {
-  const [maintenanceMode, setMaintenanceMode] = useState(false);
-  const [maxMemoryMb, setMaxMemoryMb] = useState(512);
-  const [maxExecutionSeconds, setMaxExecutionSeconds] = useState(15);
-  const [saved, setSaved] = useState(false);
+  const [config, setConfig] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
-  };
+  const fetchSettings = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await superAdminService.getSettings();
+      setConfig(res.data || null);
+    } catch (err) {
+      setError(err.message || 'Failed to load platform configuration');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSettings();
+  }, [fetchSettings]);
+
+  const limits = config?.executionLimits || {};
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto p-2 sm:p-6 text-left">
-      <div className="border-b border-border pb-5">
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-          <Settings className="h-6 w-6 text-primary" />
-          <span>Global Platform Infrastructure Configuration</span>
-        </h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          Configure multi-tenant platform limits, sandbox memory cgroups, execution timeouts, and maintenance states.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
+            <Settings className="h-6 w-6 text-primary" />
+            <span>Global Platform Infrastructure Configuration</span>
+          </h1>
+          <p className="text-xs text-muted-foreground mt-1">
+            Server-enforced Docker sandbox resource limits and runtime environment configuration.
+          </p>
+        </div>
+
+        <Button variant="outline" size="sm" onClick={fetchSettings} disabled={loading} className="gap-1.5 self-start">
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </Button>
       </div>
 
-      {saved && (
-        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-xs flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>Platform configuration saved successfully!</span>
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <Card className="p-6 space-y-4">
-          <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider font-mono flex items-center gap-2 border-b border-border pb-3">
+      <Card className="p-6 space-y-4">
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider font-mono flex items-center gap-2">
             <Cpu className="h-4 w-4 text-primary" />
-            <span>Container Sandboxing & Piston Limits</span>
+            <span>Docker Sandbox Enforcement Policy</span>
           </h3>
-
-          <div className="space-y-4 text-xs">
-            <div className="space-y-1.5">
-              <label className="font-semibold text-foreground">Container RAM Cap per Execution (MB)</label>
-              <input
-                type="number"
-                min="128"
-                max="2048"
-                value={maxMemoryMb}
-                onChange={(e) => setMaxMemoryMb(Number(e.target.value))}
-                className="w-full sm:w-48 px-3 py-2 rounded-lg border border-border bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-              <span className="text-[10px] text-muted-foreground block">
-                Docker memory limit enforce on user code processes to prevent OOM across host nodes.
-              </span>
-            </div>
-
-            <div className="space-y-1.5 pt-2">
-              <label className="font-semibold text-foreground">Hard CPU Timeout (Seconds)</label>
-              <input
-                type="number"
-                min="3"
-                max="60"
-                value={maxExecutionSeconds}
-                onChange={(e) => setMaxExecutionSeconds(Number(e.target.value))}
-                className="w-full sm:w-48 px-3 py-2 rounded-lg border border-border bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-              <span className="text-[10px] text-muted-foreground block">
-                Forceful SIGKILL dispatched if program does not terminate within this threshold.
-              </span>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="p-6 space-y-4">
-          <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider font-mono flex items-center gap-2 border-b border-border pb-3">
-            <Shield className="h-4 w-4 text-primary" />
-            <span>Operational State</span>
-          </h3>
-
-          <div className="flex items-center justify-between text-xs">
-            <div>
-              <div className="font-semibold text-foreground">Platform Maintenance Mode</div>
-              <div className="text-muted-foreground">Restrict student and teacher logins during system upgrades</div>
-            </div>
-            <input
-              type="checkbox"
-              checked={maintenanceMode}
-              onChange={(e) => setMaintenanceMode(e.target.checked)}
-              className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
-            />
-          </div>
-        </Card>
-
-        <div className="flex justify-end">
-          <Button type="submit" size="sm" className="gap-2">
-            <Save className="h-4 w-4" />
-            <span>Save Platform Settings</span>
-          </Button>
+          <span className="text-[11px] font-mono text-muted-foreground">
+            NODE_ENV: {config?.environment || '—'}
+          </span>
         </div>
-      </form>
+
+        {loading ? (
+          <p className="text-xs text-muted-foreground">Loading server configuration...</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="p-3 rounded-lg bg-muted/20 border border-border">
+              <div className="text-muted-foreground">Default Memory Limit</div>
+              <div className="font-mono font-bold text-foreground mt-1">{limits.memoryMb ?? '—'} MB (Max {limits.maxMemoryMb ?? '—'} MB)</div>
+            </div>
+            <div className="p-3 rounded-lg bg-muted/20 border border-border">
+              <div className="text-muted-foreground">Execution Timeout</div>
+              <div className="font-mono font-bold text-foreground mt-1">{limits.timeoutMs ?? '—'} ms (Max {limits.maxTimeoutMs ?? '—'} ms)</div>
+            </div>
+            <div className="p-3 rounded-lg bg-muted/20 border border-border">
+              <div className="text-muted-foreground">CPU & Process Limits</div>
+              <div className="font-mono font-bold text-foreground mt-1">{limits.cpuLimit ?? '—'} CPU · {limits.pidsLimit ?? '—'} PIDs</div>
+            </div>
+            <div className="p-3 rounded-lg bg-muted/20 border border-border">
+              <div className="text-muted-foreground">Concurrency & Rate Cap</div>
+              <div className="font-mono font-bold text-foreground mt-1">{limits.maxConcurrentExecutions ?? '—'} concurrent · {limits.maxRequestsPerMinute ?? '—'} req/min</div>
+            </div>
+          </div>
+        )}
+
+        <div className="p-3 rounded-lg bg-muted/30 border border-border text-[11px] text-muted-foreground flex items-start gap-2">
+          <Shield className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+          <span>
+            Sandbox resource caps are enforced server-side via environment variables (<code className="font-mono">EXECUTION_MEMORY_MB</code>, <code className="font-mono">EXECUTION_TIMEOUT_MS</code>, <code className="font-mono">EXECUTION_PIDS_LIMIT</code>) in <code className="font-mono">executionSecurity.js</code> and cannot be weakened from the browser.
+          </span>
+        </div>
+      </Card>
     </div>
   );
 }

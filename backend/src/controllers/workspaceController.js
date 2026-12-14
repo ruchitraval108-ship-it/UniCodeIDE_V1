@@ -212,6 +212,7 @@ export const getOrCreatePracticeWorkspace = async (req, res) => {
 export const getOrCreateAssignmentWorkspace = async (req, res) => {
   try {
     const { assignmentId } = req.params;
+    const requestedExerciseId = req.query.exerciseId ? String(req.query.exerciseId).trim() : null;
     const studentId = req.user._id || req.user.id;
     const universityId = req.user.universityId?._id || req.user.universityId;
 
@@ -225,8 +226,14 @@ export const getOrCreateAssignmentWorkspace = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Unauthorized assignment access' });
     }
 
-    // If student, verify active enrollment in course
+    // If student, verify published status and active enrollment in course
     if (req.user.role === 'STUDENT') {
+      if (assignment.status !== 'PUBLISHED') {
+        return res.status(403).json({
+          success: false,
+          message: 'This assignment is not currently published',
+        });
+      }
       const enrollment = await Enrollment.findOne({
         studentId,
         courseId: assignment.courseId,
@@ -240,15 +247,34 @@ export const getOrCreateAssignmentWorkspace = async (req, res) => {
       }
     }
 
-    // Check if workspace already exists for this student & assignment
+    const hasExercises = Array.isArray(assignment.exercises) && assignment.exercises.length > 0;
+    let targetExercise = null;
+    if (hasExercises) {
+      const sorted = [...assignment.exercises].sort((a, b) => (a.order || 0) - (b.order || 0));
+      if (requestedExerciseId) {
+        targetExercise = sorted.find((ex) => ex._id.toString() === requestedExerciseId);
+        if (!targetExercise) {
+          return res.status(404).json({ success: false, message: 'Exercise not found in this lab' });
+        }
+      } else {
+        targetExercise = sorted[0];
+      }
+    } else if (requestedExerciseId) {
+      return res.status(404).json({ success: false, message: 'This assignment does not have sub-exercises' });
+    }
+
+    const exerciseIdFilter = targetExercise ? targetExercise._id : null;
+
+    // Check if workspace already exists for this student & assignment (and exercise)
     let workspace = await Workspace.findOne({
       universityId,
       ownerId: studentId,
       assignmentId,
+      exerciseId: exerciseIdFilter,
       status: 'ACTIVE',
     })
       .populate('courseId', 'title code')
-      .populate('assignmentId', 'title totalMarks passingMarks dueDate difficulty programmingLanguage starterCode instructions')
+      .populate('assignmentId', 'title totalMarks passingMarks dueDate difficulty programmingLanguage starterCode instructions completionRule exercises._id exercises.title exercises.order exercises.programmingLanguage exercises.marks exercises.isRequired exercises.description exercises.instructions')
       .populate('ownerId', 'name email studentId');
 
     if (workspace) {
@@ -257,14 +283,22 @@ export const getOrCreateAssignmentWorkspace = async (req, res) => {
       return res.json({
         success: true,
         workspace,
+        exerciseId: exerciseIdFilter,
         isNew: false,
       });
     }
 
-    // If not found, create new assignment workspace
-    const entryFileName = getEntryFileName(assignment.programmingLanguage);
-    const entryContent = assignment.starterCode || getDefaultTemplate(assignment.programmingLanguage);
-    const readmeContent = `# ${assignment.title}\n\n**Language:** ${assignment.programmingLanguage}\n**Difficulty:** ${assignment.difficulty}\n**Total Marks:** ${assignment.totalMarks}\n\n## Instructions\n${assignment.instructions || assignment.description || 'Complete the assignment solution in the entry file and save your work.'}\n`;
+    // If not found, create new assignment/exercise workspace
+    const activeLang = targetExercise?.programmingLanguage || assignment.programmingLanguage;
+    const activeStarter = targetExercise ? targetExercise.starterCode : assignment.starterCode;
+    const activeTitle = targetExercise ? `${assignment.title} — ${targetExercise.title}` : assignment.title;
+    const activeInstructions = targetExercise
+      ? targetExercise.instructions || targetExercise.description || 'Complete this coding exercise.'
+      : assignment.instructions || assignment.description || 'Complete the assignment solution in the entry file and save your work.';
+
+    const entryFileName = getEntryFileName(activeLang);
+    const entryContent = activeStarter || getDefaultTemplate(activeLang);
+    const readmeContent = `# ${activeTitle}\n\n**Language:** ${activeLang}\n**Difficulty:** ${assignment.difficulty}\n**Marks:** ${targetExercise?.marks || assignment.totalMarks}\n\n## Instructions\n${activeInstructions}\n`;
 
     const initialFiles = [
       {
@@ -292,10 +326,11 @@ export const getOrCreateAssignmentWorkspace = async (req, res) => {
       ownerId: studentId,
       courseId: assignment.courseId,
       assignmentId: assignment._id,
-      name: `${assignment.title} Workspace`,
+      exerciseId: exerciseIdFilter,
+      name: `${activeTitle} Workspace`.slice(0, 120),
       type: 'ASSIGNMENT',
       status: 'ACTIVE',
-      language: assignment.programmingLanguage,
+      language: activeLang,
       files: initialFiles,
       activeFilePath: entryFileName,
       revision: 1,
@@ -305,12 +340,13 @@ export const getOrCreateAssignmentWorkspace = async (req, res) => {
 
     const populated = await Workspace.findById(workspace._id)
       .populate('courseId', 'title code')
-      .populate('assignmentId', 'title totalMarks passingMarks dueDate difficulty programmingLanguage starterCode instructions')
+      .populate('assignmentId', 'title totalMarks passingMarks dueDate difficulty programmingLanguage starterCode instructions completionRule exercises._id exercises.title exercises.order exercises.programmingLanguage exercises.marks exercises.isRequired exercises.description exercises.instructions')
       .populate('ownerId', 'name email studentId');
 
     res.status(201).json({
       success: true,
       workspace: populated,
+      exerciseId: exerciseIdFilter,
       isNew: true,
     });
   } catch (error) {
@@ -326,7 +362,7 @@ export const getWorkspaceById = async (req, res) => {
 
     const workspace = await Workspace.findById(id)
       .populate('courseId', 'title code')
-      .populate('assignmentId', 'title totalMarks passingMarks dueDate difficulty programmingLanguage starterCode instructions maxAttempts allowLateSubmission')
+      .populate('assignmentId', 'title totalMarks passingMarks dueDate difficulty programmingLanguage starterCode instructions maxAttempts allowLateSubmission completionRule exercises._id exercises.title exercises.order exercises.programmingLanguage exercises.marks exercises.isRequired exercises.description exercises.instructions')
       .populate('ownerId', 'name email studentId');
 
     if (!workspace || workspace.status === 'ARCHIVED') {

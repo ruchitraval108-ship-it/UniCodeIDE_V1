@@ -4,6 +4,7 @@ import { submissionService } from '../../../services/submissionService';
 import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { SubmissionStatusBadge } from '../../../components/assignment/SubmissionStatusBadge';
+import { ExecutionResultCard } from '../../../components/assignment/ExecutionResultCard';
 import { LanguageBadge } from '../../../components/assignment/LanguageBadge';
 import {
   ArrowLeft,
@@ -141,6 +142,9 @@ export default function StudentSubmissionDetail() {
           </div>
         </div>
       </Card>
+
+      {/* Automated Execution Result */}
+      <ExecutionResultCard submission={submission} />
 
       {/* Instructor Feedback Cards */}
       {submission.feedback && (

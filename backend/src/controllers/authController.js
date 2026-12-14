@@ -71,7 +71,7 @@ export const login = async (req, res, next) => {
     if (getDBStatus()) {
       const user = await User.findOne({ email: normalizedEmail })
         .select('+passwordHash')
-        .populate('universityId', 'name code plan');
+        .populate('universityId', 'name code plan status');
 
       if (!user) {
         return sendError(res, 'Invalid email or password', 401);
@@ -84,6 +84,19 @@ export const login = async (req, res, next) => {
 
       if (user.status !== 'ACTIVE') {
         return sendError(res, 'Your account is inactive. Please contact your university admin.', 403);
+      }
+
+      if (user.role !== USER_ROLES.SUPER_ADMIN) {
+        if (!user.universityId) {
+          return sendError(res, 'Your account is not associated with an active university tenant.', 403);
+        }
+        if (user.universityId.status === 'SUSPENDED') {
+          return sendError(
+            res,
+            'Your university tenant is currently suspended. Please contact platform administration.',
+            403
+          );
+        }
       }
 
       user.lastLoginAt = new Date();

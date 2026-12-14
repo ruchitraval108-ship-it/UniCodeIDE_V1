@@ -8,7 +8,7 @@ export default function Features() {
     ['Assignments', 'Configurable deadlines, starter code, test-based auto-grading and instructor feedback.'],
     ['Coding Exams', 'Timed exams with auto-submit, teacher monitoring dashboard and audit trails.'],
     ['Coding Labs', 'Hands-on practice environments with saved history and shareable snapshots.'],
-    ['Progress & Certificates', 'Every student gets a verifiable, shareable certificate on completion.'],
+    ['Progress & Evaluations', 'Track course completion, test case results, marks and instructor feedback.'],
     ['Reports', 'Cohort analytics, exam heatmaps, department- and university-level rollups.'],
     ['Announcements', 'Push messages to any audience: students, teachers, or the entire university.'],
     ['Multi-tenant', 'Isolated tenancy for every university with SSO-ready authentication.'],

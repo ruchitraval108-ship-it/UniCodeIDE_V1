@@ -14,6 +14,9 @@ import terminalRoutes from './terminalRoutes.js';
 import examRoutes from './examRoutes.js';
 import examSessionRoutes from './examSessionRoutes.js';
 import labRoutes from './labRoutes.js';
+import superAdminRoutes from './superAdminRoutes.js';
+import academicRoutes from './academicRoutes.js';
+import universityRoutes from './universityRoutes.js';
 import { getDBStatus } from '../config/db.js';
 
 const router = Router();
@@ -55,5 +58,8 @@ router.use('/exams', examRoutes);
 router.use('/exam-sessions', examSessionRoutes);
 router.use('/lms', lmsRoutes);
 router.use('/lab', labRoutes);
+router.use('/super-admin', superAdminRoutes);
+router.use('/academic', academicRoutes);
+router.use('/university', universityRoutes);
 
 export default router;

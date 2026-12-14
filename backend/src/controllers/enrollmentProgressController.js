@@ -172,6 +172,18 @@ export const getCourseStudents = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Unauthorized access' });
     }
 
+    if (req.user.role === 'TEACHER') {
+      const userId = (req.user._id || req.user.id)?.toString();
+      const isOwner = course.createdBy?.toString() === userId;
+      const isInstructor = (course.instructors || []).some((id) => id.toString() === userId);
+      if (!isOwner && !isInstructor) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied: You can only view students for courses you teach',
+        });
+      }
+    }
+
     const enrollments = await Enrollment.find({ courseId })
       .populate('studentId', 'name email avatar studentId department')
       .sort({ enrolledAt: -1 });

@@ -50,8 +50,19 @@ export function ExamListPage() {
     loadExams();
   }, []);
 
+  const requestFullscreenOnGesture = () => {
+    try {
+      if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // ignore if browser blocks fullscreen
+    }
+  };
+
   const handleResumeExam = (sessionId) => {
     if (sessionId) {
+      requestFullscreenOnGesture();
       navigate(`/app/exam-session/${sessionId}`);
     }
   };
@@ -62,6 +73,7 @@ export function ExamListPage() {
 
     // If there's an active in-progress session, navigate directly to it
     if (exam.hasActiveSession && exam.studentSession?.id) {
+      requestFullscreenOnGesture();
       navigate(`/app/exam-session/${exam.studentSession.id}`);
       return;
     }
@@ -78,6 +90,7 @@ export function ExamListPage() {
 
   const handleAgreeAndStart = async () => {
     if (!selectedExam) return;
+    requestFullscreenOnGesture();
     setIsStarting(true);
     setError(null);
     try {

@@ -77,6 +77,15 @@ const examSubmissionSchema = new mongoose.Schema(
       enum: ['MANUAL', 'AUTO_SUBMITTED'],
       default: 'MANUAL',
     },
+    submissionReason: {
+      type: String,
+      enum: ['MANUAL', 'TIMER_EXPIRY', 'INTEGRITY_VIOLATION_LIMIT'],
+      default: 'MANUAL',
+    },
+    integrityViolationCount: {
+      type: Number,
+      default: 0,
+    },
     submittedAt: {
       type: Date,
       default: Date.now,

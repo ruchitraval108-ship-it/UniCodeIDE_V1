@@ -9,8 +9,9 @@ export const workspaceService = {
     return apiClient.get(`/workspaces${queryString ? `?${queryString}` : ''}`);
   },
 
-  getOrCreateAssignmentWorkspace: async (assignmentId) => {
-    return apiClient.get(`/workspaces/assignment/${assignmentId}`);
+  getOrCreateAssignmentWorkspace: async (assignmentId, exerciseId = null) => {
+    const qs = exerciseId ? `?exerciseId=${encodeURIComponent(exerciseId)}` : '';
+    return apiClient.get(`/workspaces/assignment/${assignmentId}${qs}`);
   },
 
   getOrCreatePracticeWorkspace: async () => {

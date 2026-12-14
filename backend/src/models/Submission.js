@@ -16,6 +16,11 @@ const submissionSchema = new mongoose.Schema(
       required: [true, 'Assignment reference is required'],
       index: true,
     },
+    exerciseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
     courseId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Course',
@@ -48,6 +53,16 @@ const submissionSchema = new mongoose.Schema(
         content: { type: String, default: '' },
       },
     ],
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
+    },
+    sourceHash: {
+      type: String,
+      default: null,
+      index: true,
+    },
     status: {
       type: String,
       enum: SUBMISSION_STATUS,
@@ -89,13 +104,47 @@ const submissionSchema = new mongoose.Schema(
     executionResult: {
       status: {
         type: String,
-        enum: ['NOT_RUN', 'PENDING', 'PASSED', 'FAILED', 'ERROR'],
+        enum: [
+          'NOT_RUN',
+          'PENDING',
+          'PASSED',
+          'FAILED',
+          'ERROR',
+          'TIMEOUT',
+          'COMPILE_ERROR',
+          'RUNTIME_ERROR',
+          'OUTPUT_LIMIT',
+          'UNAVAILABLE',
+        ],
         default: 'NOT_RUN',
       },
       executedAt: { type: Date, default: null },
+      executionJobId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'ExecutionJob',
+        default: null,
+      },
+      executionResultId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'ExecutionResult',
+        default: null,
+      },
+      sourceRevision: { type: Number, default: null },
+      stdout: { type: String, default: '' },
+      stderr: { type: String, default: '' },
+      compileOutput: { type: String, default: '' },
+      durationMs: { type: Number, default: null },
+      testsSummary: {
+        total: { type: Number, default: 0 },
+        passed: { type: Number, default: 0 },
+        failed: { type: Number, default: 0 },
+        score: { type: Number, default: 0 },
+        totalPoints: { type: Number, default: 0 },
+        earnedPoints: { type: Number, default: 0 },
+      },
       details: {
         type: String,
-        default: 'Manual evaluation phase. Docker container sandbox execution deferred to Phase 7.',
+        default: 'No execution recorded for this submission yet.',
       },
     },
   },
@@ -105,6 +154,7 @@ const submissionSchema = new mongoose.Schema(
 );
 
 submissionSchema.index({ studentId: 1, assignmentId: 1, attemptNumber: 1 });
+submissionSchema.index({ studentId: 1, assignmentId: 1, exerciseId: 1, attemptNumber: 1 });
 submissionSchema.index({ assignmentId: 1, status: 1 });
 submissionSchema.index({ studentId: 1, courseId: 1 });
 

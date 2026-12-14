@@ -1,5 +1,5 @@
 // API Client using native fetch() - No external HTTP library
-const API_BASE_URL =
+export const API_BASE_URL =
   (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) ||
   (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
     ? 'https://unicodeide-backend.onrender.com/api'
@@ -51,8 +51,10 @@ export const apiClient = async (endpoint, options = {}) => {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+
   const requestHeaders = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...headers,
   };
 
@@ -71,7 +73,7 @@ export const apiClient = async (endpoint, options = {}) => {
   };
 
   if (body) {
-    config.body = typeof body === 'string' ? body : JSON.stringify(body);
+    config.body = isFormData || typeof body === 'string' ? body : JSON.stringify(body);
   }
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;

@@ -2,7 +2,10 @@ import { EventEmitter } from 'events';
 import { EXECUTION_DEFAULTS } from './executionSecurity.js';
 import { ExecutionJob } from '../../models/ExecutionJob.js';
 import { ExecutionResult } from '../../models/ExecutionResult.js';
-import { runCodeSandbox, killAndRemoveContainer } from './dockerService.js';
+import { Submission } from '../../models/Submission.js';
+import { Assignment } from '../../models/Assignment.js';
+import { recalculateLessonProgressForAssignment } from '../lms/labProgressService.js';
+import { runDockerSandbox, killAndRemoveContainer } from './dockerService.js';
 import { runAssignmentTests } from './testRunner.js';
 
 class ExecutionQueueManager extends EventEmitter {
@@ -175,6 +178,7 @@ class ExecutionQueueManager extends EventEmitter {
         userId: jobDoc.userId,
         workspaceId: jobDoc.workspaceId,
         assignmentId: jobDoc.assignmentId,
+        exerciseId: jobDoc.exerciseId || null,
         submissionId: jobDoc.submissionId,
         status: execOutcome.status,
         exitCode: execOutcome.exitCode,
@@ -204,6 +208,44 @@ class ExecutionQueueManager extends EventEmitter {
         completedAt: new Date(),
         resultId: resultDoc._id,
       });
+
+      // If this execution was triggered for a specific Submission snapshot, persist summary onto Submission
+      if (jobDoc.submissionId) {
+        await Submission.findByIdAndUpdate(jobDoc.submissionId, {
+          $set: {
+            executionResult: {
+              status: execOutcome.status,
+              executedAt: new Date(),
+              executionJobId: jobDoc._id,
+              executionResultId: resultDoc._id,
+              sourceRevision: jobDoc.sourceRevision,
+              stdout: execOutcome.stdout || '',
+              stderr: execOutcome.stderr || '',
+              compileOutput: execOutcome.compileOutput || '',
+              durationMs: typeof execOutcome.durationMs === 'number' ? execOutcome.durationMs : 0,
+              testsSummary: {
+                total: execOutcome.summary?.total || 0,
+                passed: execOutcome.summary?.passed || 0,
+                failed: execOutcome.summary?.failed || 0,
+                score: execOutcome.summary?.score || 0,
+                totalPoints: execOutcome.summary?.totalPoints || 0,
+                earnedPoints: execOutcome.summary?.earnedPoints || 0,
+              },
+              details:
+                execOutcome.status === 'PASSED'
+                  ? 'All automated checks passed.'
+                  : `Execution finished with status: ${execOutcome.status}`,
+            },
+          },
+        });
+
+        if (jobDoc.assignmentId) {
+          const assignmentDoc = await Assignment.findById(jobDoc.assignmentId).lean();
+          if (assignmentDoc) {
+            await recalculateLessonProgressForAssignment(assignmentDoc, jobDoc.userId);
+          }
+        }
+      }
     } catch (err) {
       if (!task.cancelled) {
         await ExecutionJob.findByIdAndUpdate(jobId, {
@@ -211,6 +253,15 @@ class ExecutionQueueManager extends EventEmitter {
           completedAt: new Date(),
           errorMessage: err.message,
         });
+        if (jobDoc.submissionId) {
+          await Submission.findByIdAndUpdate(jobDoc.submissionId, {
+            $set: {
+              'executionResult.status': 'ERROR',
+              'executionResult.executedAt': new Date(),
+              'executionResult.details': err.message || 'Execution failed due to a system error.',
+            },
+          });
+        }
       }
     } finally {
       this.runningJobs.delete(jobId);

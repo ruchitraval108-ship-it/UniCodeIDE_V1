@@ -4,6 +4,8 @@ import { lmsService } from '../../../services/lmsService';
 import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { ProgressBar } from '../../../components/lms/ProgressBar';
+import { LessonResourceViewer } from '../../../components/lms/LessonResourceViewer';
+import { parseSafeExternalVideo } from '../../../utils/videoEmbed';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -21,6 +23,9 @@ import {
   X,
   Award,
   Sparkles,
+  Eye,
+  Download,
+  Video,
 } from 'lucide-react';
 
 export default function StudentLearningExperience() {
@@ -38,6 +43,31 @@ export default function StudentLearningExperience() {
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [togglingProgress, setTogglingProgress] = useState(false);
   const [celebrateCompletion, setCelebrateCompletion] = useState(false);
+  const [activeResourceViewer, setActiveResourceViewer] = useState(null);
+  const [downloadingResourceId, setDownloadingResourceId] = useState(null);
+  const [resourceActionError, setResourceActionError] = useState(null);
+
+  const handleDirectResourceDownload = async (res) => {
+    if (!activeLesson?._id || !res?._id) return;
+    try {
+      setDownloadingResourceId(res._id);
+      setResourceActionError(null);
+      const data = await lmsService.getLessonResourceDownloadUrl(activeLesson._id, res._id, {
+        inline: false,
+      });
+      const anchor = document.createElement('a');
+      anchor.href = data.downloadUrl;
+      anchor.download = data.originalName || res.originalName || res.title || 'resource';
+      anchor.rel = 'noopener noreferrer';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch (err) {
+      setResourceActionError(err.message || 'Unable to download this resource right now.');
+    } finally {
+      setDownloadingResourceId(null);
+    }
+  };
 
   // Flattened ordered lessons list for smooth next/prev navigation
   const allLessons = [];
@@ -350,57 +380,233 @@ export default function StudentLearningExperience() {
                 </div>
 
                 {/* Attached Code Samples & Resources */}
-                {activeLesson.resources?.length > 0 && (
+                {activeLesson.resources?.filter((r) => !r?.status || r.status === 'PUBLISHED').length > 0 && (
                   <div className="pt-6 border-t border-border space-y-4">
                     <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <Code2 className="w-4 h-4 text-primary" />
                       Attached Study Materials & Labs
                     </h3>
 
+                    {resourceActionError && (
+                      <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs">
+                        {resourceActionError}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {activeLesson.resources.map((res, idx) => (
-                        <Card key={idx} className="p-4 space-y-2 border-border/80">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-foreground truncate">
-                              {res.title}
-                            </span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                              {res.type}
-                            </span>
-                          </div>
+                      {activeLesson.resources
+                        .filter((r) => !r?.status || r.status === 'PUBLISHED')
+                        .map((res, idx) => {
+                          const isUploaded = Boolean(res.hasUploadedFile || res.storageKey);
+                          const safeEmbed = !isUploaded && res.url ? parseSafeExternalVideo(res.url) : null;
+                          const canPreview =
+                            isUploaded ||
+                            Boolean(safeEmbed) ||
+                            (res.type === 'PDF' && Boolean(res.url));
 
-                          {res.url && (
-                            <a
-                              href={res.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-xs text-primary hover:underline flex items-center gap-1 truncate"
-                            >
-                              <span>Open Reference</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
+                          return (
+                            <Card key={res._id || idx} className="p-4 space-y-2.5 border-border/80">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-foreground truncate">
+                                  {res.title}
+                                </span>
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
+                                  {res.type || 'RESOURCE'}
+                                </span>
+                              </div>
 
-                          {res.codeSnippet && (
-                            <div className="relative">
-                              <pre className="p-3 rounded bg-muted/60 text-[11px] font-mono text-foreground overflow-x-auto">
-                                <code>{res.codeSnippet}</code>
-                              </pre>
-                              <button
-                                type="button"
-                                onClick={() => copyCode(res.codeSnippet)}
-                                className="absolute top-2 right-2 p-1 rounded bg-background/80 hover:bg-background border border-border text-muted-foreground hover:text-foreground text-[10px] flex items-center gap-1 cursor-pointer"
-                              >
-                                {copiedSnippet ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                                <span>{copiedSnippet ? 'Copied' : 'Copy'}</span>
-                              </button>
-                            </div>
-                          )}
-                        </Card>
-                      ))}
+                              {res.description && (
+                                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                  {res.description}
+                                </p>
+                              )}
+
+                              {res.originalName && (
+                                <p className="text-[11px] font-mono text-muted-foreground truncate">
+                                  {res.originalName}
+                                  {res.fileSize ? ` • ${(res.fileSize / 1024).toFixed(1)} KB` : ''}
+                                </p>
+                              )}
+
+                              {(canPreview || isUploaded) && (
+                                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                  {canPreview && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setActiveResourceViewer(res)}
+                                      className="h-7 px-2.5 text-xs gap-1"
+                                    >
+                                      {res.type === 'VIDEO' ? (
+                                        <Video className="w-3 h-3" />
+                                      ) : (
+                                        <Eye className="w-3 h-3" />
+                                      )}
+                                      <span>
+                                        {res.type === 'VIDEO'
+                                          ? 'Play Video'
+                                          : res.type === 'PDF'
+                                            ? 'Preview PDF'
+                                            : 'View Resource'}
+                                      </span>
+                                    </Button>
+                                  )}
+
+                                  {isUploaded && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={downloadingResourceId === res._id}
+                                      onClick={() => handleDirectResourceDownload(res)}
+                                      className="h-7 px-2.5 text-xs gap-1"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      <span>
+                                        {downloadingResourceId === res._id ? 'Preparing...' : 'Download'}
+                                      </span>
+                                    </Button>
+                                  )}
+                                </div>
+                              )}
+
+                              {res.url && !safeEmbed && (
+                                <a
+                                  href={res.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs text-primary hover:underline flex items-center gap-1 truncate"
+                                >
+                                  <span>Open Reference</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+
+                              {res.codeSnippet && (
+                                <div className="relative">
+                                  <div className="text-[10px] font-mono text-muted-foreground uppercase mb-1">
+                                    {res.language || 'code'}
+                                  </div>
+                                  <pre className="p-3 rounded bg-muted/60 text-[11px] font-mono text-foreground overflow-x-auto">
+                                    <code>{res.codeSnippet}</code>
+                                  </pre>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyCode(res.codeSnippet)}
+                                    className="absolute top-6 right-2 p-1 rounded bg-background/80 hover:bg-background border border-border text-muted-foreground hover:text-foreground text-[10px] flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {copiedSnippet ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                                    <span>{copiedSnippet ? 'Copied' : 'Copy'}</span>
+                                  </button>
+                                </div>
+                              )}
+
+                              {!isUploaded && !res.url && !res.codeSnippet && (
+                                <p className="text-[11px] text-muted-foreground italic">
+                                  No external link or code snippet attached to this resource.
+                                </p>
+                              )}
+                            </Card>
+                          );
+                        })}
                     </div>
                   </div>
                 )}
+
+                {/* Module & Lesson Coding Activities */}
+                {(() => {
+                  const seen = new Set();
+                  const activities = [];
+                  [...(activeLesson?.codingActivities || []), ...(activeModule?.codingActivities || [])].forEach(
+                    (act) => {
+                      if (act?._id && !seen.has(act._id)) {
+                        seen.add(act._id);
+                        activities.push(act);
+                      }
+                    }
+                  );
+
+                  return (
+                    <div className="pt-6 border-t border-border space-y-4">
+                      <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <Code2 className="w-4 h-4 text-primary" />
+                        Curriculum Coding Activities
+                      </h3>
+
+                      {activities.length > 0 ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {activities.map((act) => (
+                            <Card key={act._id} className="p-4 flex flex-col justify-between gap-3 border-border/80">
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-foreground truncate">{act.title}</span>
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
+                                    {act.programmingLanguage || 'PYTHON'}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground line-clamp-2">
+                                  {act.description || 'Complete this practical coding exercise in the Cloud IDE.'}
+                                </p>
+                                <div className="text-[10px] font-mono text-muted-foreground">
+                                  {act.difficulty || 'MEDIUM'} • {act.totalMarks || 100} Marks
+                                  {act.exercises?.length > 0 && (
+                                    <span>
+                                      {' '}• {act.exercises.length} Exercises • Rule: {act.completionRule || 'ALL_PASSED'}
+                                    </span>
+                                  )}
+                                </div>
+                                {act.labProgress && (
+                                  <div className="text-[10px] font-mono text-foreground">
+                                    Lab Progress: {act.labProgress.completedCount}/{act.labProgress.totalRequired} complete
+                                    {act.labProgress.isCompleted && (
+                                      <span className="ml-1.5 text-emerald-500 font-semibold">(Completed)</span>
+                                    )}
+                                  </div>
+                                )}
+                                {act.exercises?.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {[...act.exercises]
+                                      .sort((a, b) => (a.order || 0) - (b.order || 0))
+                                      .map((ex, idx) => {
+                                        const exState = act.labProgress?.exercises?.find(
+                                          (s) => s.exerciseId === ex._id
+                                        );
+                                        return (
+                                          <Link
+                                            key={ex._id}
+                                            to={`/app/student/assignments/${act._id}/workspace?exerciseId=${ex._id}`}
+                                            className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-colors ${
+                                              exState?.isExerciseComplete
+                                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-muted/40 border-border text-muted-foreground hover:text-foreground'
+                                            }`}
+                                          >
+                                            {idx + 1}. {ex.title}
+                                          </Link>
+                                        );
+                                      })}
+                                  </div>
+                                )}
+                              </div>
+
+                              <Link to={`/app/student/assignments/${act._id}/workspace`}>
+                                <Button size="sm" className="w-full gap-1.5 text-xs">
+                                  <Code2 className="w-3.5 h-3.5" />
+                                  <span>Open in Cloud IDE</span>
+                                </Button>
+                              </Link>
+                            </Card>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="p-4 rounded-lg border border-dashed border-border text-xs text-muted-foreground">
+                          No coding activities linked to this module yet.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </>
             ) : (
               <div className="py-24 text-center space-y-2">
@@ -416,7 +622,14 @@ export default function StudentLearningExperience() {
               variant="outline"
               size="sm"
               disabled={!prevLesson}
-              onClick={() => prevLesson && handleSelectLesson(prevLesson, { title: prevLesson.moduleTitle, _id: prevLesson.moduleId })}
+              onClick={() => {
+                if (!prevLesson) return;
+                const mod = curriculum.find((m) => m._id === prevLesson.moduleId) || {
+                  title: prevLesson.moduleTitle,
+                  _id: prevLesson.moduleId,
+                };
+                handleSelectLesson(prevLesson, mod);
+              }}
               className="gap-2 text-xs"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -441,7 +654,14 @@ export default function StudentLearningExperience() {
               variant="outline"
               size="sm"
               disabled={!nextLesson}
-              onClick={() => nextLesson && handleSelectLesson(nextLesson, { title: nextLesson.moduleTitle, _id: nextLesson.moduleId })}
+              onClick={() => {
+                if (!nextLesson) return;
+                const mod = curriculum.find((m) => m._id === nextLesson.moduleId) || {
+                  title: nextLesson.moduleTitle,
+                  _id: nextLesson.moduleId,
+                };
+                handleSelectLesson(nextLesson, mod);
+              }}
               className="gap-2 text-xs"
             >
               <span className="hidden sm:inline">Next Lesson</span>
@@ -450,6 +670,12 @@ export default function StudentLearningExperience() {
           </footer>
         </main>
       </div>
+
+      <LessonResourceViewer
+        lessonId={activeLesson?._id}
+        resource={activeResourceViewer}
+        onClose={() => setActiveResourceViewer(null)}
+      />
     </div>
   );
 }

@@ -21,7 +21,15 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Upload,
 } from 'lucide-react';
+
+const formatFileSize = (bytes) => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
 
 const LESSON_TYPES = [
   { value: 'ARTICLE', label: 'Article / Guide', icon: FileText },
@@ -64,13 +72,21 @@ export default function CourseBuilder() {
   const [moduleDesc, setModuleDesc] = useState('');
   const [creatingModule, setCreatingModule] = useState(false);
 
-  // New resource modal state
+  // New / Edit resource modal state
   const [isResourceModalOpen, setIsResourceModalOpen] = useState(false);
+  const [editingResourceIndex, setEditingResourceIndex] = useState(null);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [uploadingResource, setUploadingResource] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState(null);
   const [resourceForm, setResourceForm] = useState({
     title: '',
+    description: '',
     type: 'LINK',
     url: '',
     codeSnippet: '',
+    language: 'javascript',
+    status: 'PUBLISHED',
   });
 
   const showNotification = (msg, type = 'success') => {
@@ -129,17 +145,22 @@ export default function CourseBuilder() {
       setSavingLesson(true);
       const res = await lmsService.updateLesson(activeLesson._id, lessonForm);
       if (res.success) {
+        const updatedLesson = res.lesson || { ...activeLesson, ...lessonForm };
         showNotification('Lesson saved successfully');
         // Update local state
         setCurriculum((prev) =>
           prev.map((mod) => ({
             ...mod,
             lessons: mod.lessons.map((l) =>
-              l._id === activeLesson._id ? { ...l, ...lessonForm } : l
+              l._id === activeLesson._id ? { ...l, ...updatedLesson } : l
             ),
           }))
         );
-        setActiveLesson((prev) => ({ ...prev, ...lessonForm }));
+        setActiveLesson((prev) => ({ ...prev, ...updatedLesson }));
+        setLessonForm((prev) => ({
+          ...prev,
+          resources: updatedLesson.resources || prev.resources,
+        }));
       }
     } catch (err) {
       showNotification(err.message || 'Failed to save lesson', 'error');
@@ -218,19 +239,171 @@ export default function CourseBuilder() {
     }
   };
 
-  const handleAddResource = (e) => {
-    e.preventDefault();
-    if (!resourceForm.title.trim()) return;
-
-    setLessonForm((prev) => ({
-      ...prev,
-      resources: [...prev.resources, { ...resourceForm }],
-    }));
-    setIsResourceModalOpen(false);
-    setResourceForm({ title: '', type: 'LINK', url: '', codeSnippet: '' });
+  const resetResourceForm = () => {
+    setEditingResourceIndex(null);
+    setSelectedFile(null);
+    setUploadingResource(false);
+    setUploadProgress(0);
+    setUploadError(null);
+    setResourceForm({
+      title: '',
+      description: '',
+      type: 'LINK',
+      url: '',
+      codeSnippet: '',
+      language: 'javascript',
+      status: 'PUBLISHED',
+    });
   };
 
-  const handleRemoveResource = (index) => {
+  const handleOpenAddResource = () => {
+    resetResourceForm();
+    setIsResourceModalOpen(true);
+  };
+
+  const handleOpenEditResource = (res, index) => {
+    setEditingResourceIndex(index);
+    setSelectedFile(null);
+    setUploadProgress(0);
+    setUploadError(null);
+    setResourceForm({
+      ...(res._id ? { _id: res._id } : {}),
+      title: res.title || '',
+      description: res.description || '',
+      type: res.type || 'LINK',
+      url: res.url || '',
+      codeSnippet: res.codeSnippet || '',
+      language: res.language || 'javascript',
+      status: res.status || 'PUBLISHED',
+      ...(res.storageKey ? { storageKey: res.storageKey } : {}),
+      ...(res.mimeType ? { mimeType: res.mimeType } : {}),
+      ...(res.fileSize !== undefined ? { fileSize: res.fileSize } : {}),
+      ...(res.originalName ? { originalName: res.originalName } : {}),
+      ...(res.uploadedBy ? { uploadedBy: res.uploadedBy } : {}),
+      ...(res.uploadedAt ? { uploadedAt: res.uploadedAt } : {}),
+    });
+    setIsResourceModalOpen(true);
+  };
+
+  const uploadLargeFileViaPresign = async (lessonId, file) => {
+    const presignRes = await lmsService.presignLessonResourceUpload(lessonId, {
+      originalName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      fileSize: file.size,
+    });
+
+    await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', presignRes.uploadUrl);
+      if (file.type) {
+        xhr.setRequestHeader('Content-Type', file.type);
+      }
+      if (xhr.upload) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            setUploadProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        };
+      }
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error(`Direct upload failed with status ${xhr.status}`));
+      };
+      xhr.onerror = () => reject(new Error('Network error during direct upload'));
+      xhr.send(file);
+    });
+
+    return lmsService.confirmLessonResourceUpload(lessonId, {
+      storageKey: presignRes.key,
+      originalName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      title: resourceForm.title.trim(),
+      description: resourceForm.description.trim(),
+      status: resourceForm.status,
+      ...(resourceForm._id ? { resourceId: resourceForm._id } : {}),
+    });
+  };
+
+  const handleSaveResource = async (e) => {
+    e.preventDefault();
+    if (!resourceForm.title.trim()) return;
+    setUploadError(null);
+
+    if (selectedFile && resourceForm.type !== 'CODE') {
+      if (!activeLesson?._id) {
+        setUploadError('Please save the lesson first before uploading a file.');
+        return;
+      }
+      try {
+        setUploadingResource(true);
+        setUploadProgress(0);
+        const usePresign = selectedFile.size > 15 * 1024 * 1024;
+        const result = usePresign
+          ? await uploadLargeFileViaPresign(activeLesson._id, selectedFile)
+          : await lmsService.uploadLessonResource(activeLesson._id, {
+              file: selectedFile,
+              title: resourceForm.title.trim(),
+              description: resourceForm.description.trim(),
+              status: resourceForm.status,
+              resourceId: resourceForm._id,
+              onProgress: (pct) => setUploadProgress(pct),
+            });
+
+        if (result?.lesson) {
+          setActiveLesson(result.lesson);
+          setLessonForm((prev) => ({
+            ...prev,
+            resources: result.lesson.resources || [],
+          }));
+          fetchCurriculum();
+        }
+        showNotification(`Uploaded "${selectedFile.name}"`);
+        setIsResourceModalOpen(false);
+        resetResourceForm();
+      } catch (err) {
+        setUploadError(err.message || 'Failed to upload file');
+      } finally {
+        setUploadingResource(false);
+      }
+      return;
+    }
+
+    setLessonForm((prev) => {
+      const nextResources = [...(prev.resources || [])];
+      if (editingResourceIndex !== null && nextResources[editingResourceIndex]) {
+        nextResources[editingResourceIndex] = { ...resourceForm };
+      } else {
+        nextResources.push({ ...resourceForm });
+      }
+      return {
+        ...prev,
+        resources: nextResources,
+      };
+    });
+    setIsResourceModalOpen(false);
+    resetResourceForm();
+  };
+
+  const handleRemoveResource = async (index) => {
+    const target = lessonForm.resources[index];
+    if (target?.storageKey && target?._id && activeLesson?._id) {
+      try {
+        const result = await lmsService.deleteLessonResource(activeLesson._id, target._id);
+        if (result?.lesson) {
+          setActiveLesson(result.lesson);
+          setLessonForm((prev) => ({
+            ...prev,
+            resources: result.lesson.resources || [],
+          }));
+          fetchCurriculum();
+        }
+        showNotification('Uploaded resource deleted');
+      } catch (err) {
+        showNotification(err.message || 'Failed to delete uploaded resource', 'error');
+      }
+      return;
+    }
+
     setLessonForm((prev) => ({
       ...prev,
       resources: prev.resources.filter((_, idx) => idx !== index),
@@ -563,7 +736,7 @@ export default function CourseBuilder() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setIsResourceModalOpen(true)}
+                    onClick={handleOpenAddResource}
                     className="text-xs h-7 px-2.5 gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -574,27 +747,60 @@ export default function CourseBuilder() {
                 <div className="space-y-2">
                   {lessonForm.resources.map((res, idx) => (
                     <div
-                      key={idx}
-                      className="p-3 rounded-md border border-border bg-muted/20 flex items-center justify-between text-xs"
+                      key={res._id || idx}
+                      className="p-3 rounded-md border border-border bg-muted/20 flex items-center justify-between text-xs gap-2"
                     >
-                      <div className="flex items-center gap-2 truncate pr-2">
-                        <ExternalLink className="w-3.5 h-3.5 text-primary shrink-0" />
-                        <span className="font-semibold text-foreground truncate">{res.title}</span>
-                        <span className="text-[10px] font-mono text-muted-foreground uppercase">
-                          ({res.type})
-                        </span>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2 truncate">
+                          <ExternalLink className="w-3.5 h-3.5 text-primary shrink-0" />
+                          <span className="font-semibold text-foreground truncate">{res.title}</span>
+                          <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                            ({res.type})
+                          </span>
+                          <span
+                            className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                              res.status === 'DRAFT'
+                                ? 'bg-amber-500/10 text-amber-500'
+                                : 'bg-emerald-500/10 text-emerald-500'
+                            }`}
+                          >
+                            {res.status || 'PUBLISHED'}
+                          </span>
+                        </div>
+                        {res.description && (
+                          <p className="text-[11px] text-muted-foreground truncate pl-5">
+                            {res.description}
+                          </p>
+                        )}
+                        {res.originalName && (
+                          <p className="text-[11px] text-muted-foreground truncate pl-5 font-mono">
+                            {res.originalName}
+                            {res.fileSize ? ` (${formatFileSize(res.fileSize)})` : ''}
+                          </p>
+                        )}
                         {res.url && (
-                          <span className="text-muted-foreground truncate">{res.url}</span>
+                          <p className="text-[11px] text-muted-foreground truncate pl-5">{res.url}</p>
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveResource(idx)}
-                        className="text-muted-foreground hover:text-destructive cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditResource(res, idx)}
+                          className="text-muted-foreground hover:text-primary cursor-pointer p-1"
+                          title="Edit Resource"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveResource(idx)}
+                          className="text-muted-foreground hover:text-destructive cursor-pointer p-1"
+                          title="Remove Resource"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -674,22 +880,27 @@ export default function CourseBuilder() {
         </div>
       )}
 
-      {/* Attach Resource Modal */}
+      {/* Attach / Edit Resource Modal */}
       {isResourceModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
           <div className="w-full max-w-md bg-card border border-border rounded-xl shadow-xl overflow-hidden animate-fade-up">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between">
-              <h3 className="font-semibold text-foreground text-base">Attach Learning Resource</h3>
+              <h3 className="font-semibold text-foreground text-base">
+                {editingResourceIndex !== null ? 'Edit Learning Resource' : 'Attach Learning Resource'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setIsResourceModalOpen(false)}
+                onClick={() => {
+                  setIsResourceModalOpen(false);
+                  resetResourceForm();
+                }}
                 className="text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleAddResource} className="p-6 space-y-4">
+            <form onSubmit={handleSaveResource} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
                   Resource Title *
@@ -706,45 +917,166 @@ export default function CourseBuilder() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
-                  Resource Type
+                  Description (Optional)
                 </label>
-                <select
-                  value={resourceForm.type}
-                  onChange={(e) => setResourceForm({ ...resourceForm, type: e.target.value })}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                >
-                  <option value="LINK">External Web Link</option>
-                  <option value="PDF">PDF / Document</option>
-                  <option value="CODE">Code Snippet</option>
-                  <option value="SLIDES">Lecture Slides</option>
-                </select>
+                <textarea
+                  rows={2}
+                  placeholder="Brief description of what this resource covers..."
+                  value={resourceForm.description}
+                  onChange={(e) => setResourceForm({ ...resourceForm, description: e.target.value })}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                    Resource Type
+                  </label>
+                  <select
+                    value={resourceForm.type}
+                    onChange={(e) => setResourceForm({ ...resourceForm, type: e.target.value })}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                  >
+                    <option value="LINK">External Web Link</option>
+                    <option value="PDF">PDF / Notes</option>
+                    <option value="DOCUMENT">Document</option>
+                    <option value="VIDEO">Video Link (External)</option>
+                    <option value="CODE">Code Snippet</option>
+                    <option value="SLIDES">Lecture Slides</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                    Visibility
+                  </label>
+                  <select
+                    value={resourceForm.status}
+                    onChange={(e) => setResourceForm({ ...resourceForm, status: e.target.value })}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                  >
+                    <option value="PUBLISHED">Published (Visible)</option>
+                    <option value="DRAFT">Draft (Hidden)</option>
+                  </select>
+                </div>
               </div>
 
               {resourceForm.type !== 'CODE' ? (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
-                    URL / Resource Link
-                  </label>
-                  <input
-                    type="url"
-                    placeholder="https://docs.python.org/..."
-                    value={resourceForm.url}
-                    onChange={(e) => setResourceForm({ ...resourceForm, url: e.target.value })}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                  />
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                      Upload File (PDF, Docs, Code, Video)
+                    </label>
+                    <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border border-dashed border-border bg-muted/20 hover:bg-muted/40 cursor-pointer text-xs">
+                      <span className="flex items-center gap-2 truncate text-foreground">
+                        <Upload className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <span className="truncate">
+                          {selectedFile
+                            ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
+                            : resourceForm.originalName
+                              ? `Current: ${resourceForm.originalName}${resourceForm.fileSize ? ` (${formatFileSize(resourceForm.fileSize)})` : ''}`
+                              : 'Choose a file to upload...'}
+                        </span>
+                      </span>
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.txt,.doc,.docx,.py,.js,.ts,.java,.cpp,.c,.html,.css,.json,.mp4,.webm"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          setSelectedFile(file);
+                          setUploadError(null);
+                          if (file && !resourceForm.title.trim()) {
+                            setResourceForm((prev) => ({
+                              ...prev,
+                              title: file.name.replace(/\.[^/.]+$/, ''),
+                            }));
+                          }
+                        }}
+                      />
+                    </label>
+                    {selectedFile && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFile(null)}
+                        className="text-[11px] text-muted-foreground hover:text-foreground underline cursor-pointer"
+                      >
+                        Clear selected file
+                      </button>
+                    )}
+                  </div>
+
+                  {uploadingResource && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] font-mono text-muted-foreground">
+                        <span>Uploading to cloud storage...</span>
+                        <span>{uploadProgress}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className="h-full bg-primary transition-all duration-150"
+                          style={{ width: `${uploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {uploadError && (
+                    <div className="p-2.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs">
+                      {uploadError}
+                    </div>
+                  )}
+
+                  {!selectedFile && !resourceForm.storageKey && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                        Or External URL (http:// or https://)
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="https://docs.python.org/..."
+                        value={resourceForm.url}
+                        onChange={(e) => setResourceForm({ ...resourceForm, url: e.target.value })}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      />
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
-                    Code Snippet
-                  </label>
-                  <textarea
-                    rows={4}
-                    placeholder="paste sample code..."
-                    value={resourceForm.codeSnippet}
-                    onChange={(e) => setResourceForm({ ...resourceForm, codeSnippet: e.target.value })}
-                    className="w-full p-3 font-mono text-xs rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
-                  />
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                      Programming Language
+                    </label>
+                    <select
+                      value={resourceForm.language}
+                      onChange={(e) => setResourceForm({ ...resourceForm, language: e.target.value })}
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                    >
+                      <option value="python">Python</option>
+                      <option value="javascript">JavaScript</option>
+                      <option value="typescript">TypeScript</option>
+                      <option value="java">Java</option>
+                      <option value="cpp">C++</option>
+                      <option value="c">C</option>
+                      <option value="go">Go</option>
+                      <option value="rust">Rust</option>
+                      <option value="sql">SQL</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                      Code Snippet
+                    </label>
+                    <textarea
+                      rows={4}
+                      placeholder="paste sample code..."
+                      value={resourceForm.codeSnippet}
+                      onChange={(e) => setResourceForm({ ...resourceForm, codeSnippet: e.target.value })}
+                      className="w-full p-3 font-mono text-xs rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -753,12 +1085,22 @@ export default function CourseBuilder() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setIsResourceModalOpen(false)}
+                  disabled={uploadingResource}
+                  onClick={() => {
+                    setIsResourceModalOpen(false);
+                    resetResourceForm();
+                  }}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" size="sm">
-                  Add Attachment
+                <Button type="submit" size="sm" disabled={uploadingResource}>
+                  {uploadingResource
+                    ? `Uploading ${uploadProgress}%`
+                    : editingResourceIndex !== null
+                      ? 'Save Resource'
+                      : selectedFile
+                        ? 'Upload & Attach'
+                        : 'Add Attachment'}
                 </Button>
               </div>
             </form>

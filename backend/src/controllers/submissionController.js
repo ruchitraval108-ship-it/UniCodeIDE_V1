@@ -2,17 +2,38 @@ import { Submission } from '../models/Submission.js';
 import { Assignment } from '../models/Assignment.js';
 import { Course } from '../models/Course.js';
 import { Enrollment } from '../models/Enrollment.js';
+import { Workspace } from '../models/Workspace.js';
+import { ExecutionJob } from '../models/ExecutionJob.js';
+import { ExecutionResult } from '../models/ExecutionResult.js';
+import { checkDockerHealth } from '../services/execution/dockerService.js';
+import { executionQueue } from '../services/execution/executionQueue.js';
+import { EXECUTION_DEFAULTS } from '../services/execution/executionSecurity.js';
+import { computeSourceHash } from '../utils/sourceHash.js';
+import { recalculateLessonProgressForAssignment } from '../services/lms/labProgressService.js';
 
 export const saveDraft = async (req, res) => {
   try {
     const { assignmentId } = req.params;
     const studentId = req.user._id || req.user.id;
-    const { sourceCode, programmingLanguage, files } = req.body;
+    const { sourceCode, programmingLanguage, files, exerciseId } = req.body;
 
     const assignment = await Assignment.findById(assignmentId);
     if (!assignment) {
       return res.status(404).json({ success: false, message: 'Assignment not found' });
     }
+
+    const hasExercises = Array.isArray(assignment.exercises) && assignment.exercises.length > 0;
+    let targetExercise = null;
+    if (hasExercises) {
+      if (!exerciseId) {
+        return res.status(400).json({ success: false, message: 'exerciseId is required for multi-exercise labs' });
+      }
+      targetExercise = assignment.exercises.find((e) => e._id.toString() === String(exerciseId));
+      if (!targetExercise) {
+        return res.status(404).json({ success: false, message: 'Exercise not found in this lab' });
+      }
+    }
+    const exerciseFilter = targetExercise ? targetExercise._id : null;
 
     // Verify tenant
     const userUni = req.user.universityId?._id?.toString() || req.user.universityId?.toString();
@@ -33,6 +54,7 @@ export const saveDraft = async (req, res) => {
     const completedAttempts = await Submission.countDocuments({
       assignmentId,
       studentId,
+      exerciseId: exerciseFilter,
       status: { $ne: 'DRAFT' },
     });
 
@@ -47,6 +69,7 @@ export const saveDraft = async (req, res) => {
     let draft = await Submission.findOne({
       assignmentId,
       studentId,
+      exerciseId: exerciseFilter,
       status: 'DRAFT',
     });
 
@@ -59,14 +82,15 @@ export const saveDraft = async (req, res) => {
       draft = await Submission.create({
         universityId: assignment.universityId,
         assignmentId: assignment._id,
+        exerciseId: exerciseFilter,
         courseId: assignment.courseId,
         studentId,
         attemptNumber: completedAttempts + 1,
-        sourceCode: sourceCode || assignment.starterCode || '',
-        programmingLanguage: programmingLanguage || assignment.programmingLanguage || 'PYTHON',
+        sourceCode: sourceCode || targetExercise?.starterCode || assignment.starterCode || '',
+        programmingLanguage: programmingLanguage || targetExercise?.programmingLanguage || assignment.programmingLanguage || 'PYTHON',
         files: files || [],
         status: 'DRAFT',
-        maxScore: assignment.totalMarks,
+        maxScore: targetExercise?.marks || assignment.totalMarks,
       });
     }
 
@@ -84,12 +108,25 @@ export const submitSolution = async (req, res) => {
   try {
     const { assignmentId } = req.params;
     const studentId = req.user._id || req.user.id;
-    const { sourceCode, programmingLanguage, files } = req.body;
+    const { sourceCode, programmingLanguage, files, workspaceId, sourceRevision, exerciseId } = req.body;
 
     const assignment = await Assignment.findById(assignmentId);
     if (!assignment) {
       return res.status(404).json({ success: false, message: 'Assignment not found' });
     }
+
+    const hasExercises = Array.isArray(assignment.exercises) && assignment.exercises.length > 0;
+    let targetExercise = null;
+    if (hasExercises) {
+      if (!exerciseId) {
+        return res.status(400).json({ success: false, message: 'exerciseId is required for multi-exercise labs' });
+      }
+      targetExercise = assignment.exercises.find((e) => e._id.toString() === String(exerciseId));
+      if (!targetExercise) {
+        return res.status(404).json({ success: false, message: 'Exercise not found in this lab' });
+      }
+    }
+    const exerciseFilter = targetExercise ? targetExercise._id : null;
 
     // Verify tenant
     const userUni = req.user.universityId?._id?.toString() || req.user.universityId?.toString();
@@ -125,6 +162,7 @@ export const submitSolution = async (req, res) => {
     const completedAttempts = await Submission.countDocuments({
       assignmentId,
       studentId,
+      exerciseId: exerciseFilter,
       status: { $ne: 'DRAFT' },
     });
 
@@ -139,6 +177,7 @@ export const submitSolution = async (req, res) => {
     let submission = await Submission.findOne({
       assignmentId,
       studentId,
+      exerciseId: exerciseFilter,
       status: 'DRAFT',
     });
 
@@ -150,10 +189,50 @@ export const submitSolution = async (req, res) => {
       });
     }
 
+    const submittedLang = (
+      programmingLanguage ||
+      submission?.programmingLanguage ||
+      targetExercise?.programmingLanguage ||
+      assignment.programmingLanguage ||
+      'PYTHON'
+    ).toUpperCase();
+    const submittedFiles = files || submission?.files || [];
+
+    // Resolve optional workspace owned by this student for this assignment (and exercise)
+    let targetWorkspace = null;
+    if (workspaceId) {
+      const ws = await Workspace.findById(workspaceId).lean();
+      if (
+        ws &&
+        ws.universityId.toString() === assignment.universityId.toString() &&
+        ws.ownerId.toString() === studentId.toString() &&
+        (!exerciseFilter || ws.exerciseId?.toString() === exerciseFilter.toString())
+      ) {
+        targetWorkspace = ws;
+      }
+    } else {
+      targetWorkspace = await Workspace.findOne({
+        universityId: assignment.universityId,
+        ownerId: studentId,
+        assignmentId: assignment._id,
+        exerciseId: exerciseFilter,
+      }).lean();
+    }
+
+    const effectiveRevision = sourceRevision || targetWorkspace?.revision || 1;
+    const sourceHash = computeSourceHash({
+      programmingLanguage: submittedLang,
+      files: submittedFiles,
+      sourceCode: codeToSubmit,
+    });
+
     if (submission) {
       submission.sourceCode = codeToSubmit;
-      submission.programmingLanguage = programmingLanguage || submission.programmingLanguage;
-      submission.files = files || submission.files;
+      submission.programmingLanguage = submittedLang;
+      submission.files = submittedFiles;
+      submission.exerciseId = exerciseFilter;
+      submission.workspaceId = targetWorkspace?._id || submission.workspaceId || null;
+      submission.sourceHash = sourceHash;
       submission.status = 'SUBMITTED';
       submission.submittedAt = now;
       submission.isLate = isLate;
@@ -163,21 +242,154 @@ export const submitSolution = async (req, res) => {
       submission = await Submission.create({
         universityId: assignment.universityId,
         assignmentId: assignment._id,
+        exerciseId: exerciseFilter,
         courseId: assignment.courseId,
         studentId,
         attemptNumber: completedAttempts + 1,
         sourceCode: codeToSubmit,
-        programmingLanguage: programmingLanguage || assignment.programmingLanguage,
-        files: files || [],
+        programmingLanguage: submittedLang,
+        files: submittedFiles,
+        workspaceId: targetWorkspace?._id || null,
+        sourceHash,
         status: 'SUBMITTED',
         submittedAt: now,
         isLate,
-        maxScore: assignment.totalMarks,
+        maxScore: targetExercise?.marks || assignment.totalMarks,
       });
     }
 
+    // Phase 1B / Phase 3: Match or enqueue execution for the EXACT submitted source-code snapshot
+    const activeTestCases = targetExercise ? (targetExercise.testCases || []) : (assignment.testCases || []);
+    const hasTestCases = Array.isArray(activeTestCases) && activeTestCases.length > 0;
+    const matchingJobQuery = {
+      universityId: assignment.universityId,
+      userId: studentId,
+      assignmentId: assignment._id,
+      exerciseId: exerciseFilter,
+      sourceHash,
+      status: { $in: ['COMPLETED', 'TIMEOUT'] },
+      resultId: { $ne: null },
+      ...(hasTestCases ? { mode: 'TEST' } : {}),
+      ...(targetWorkspace ? { workspaceId: targetWorkspace._id } : {}),
+      ...(sourceRevision ? { sourceRevision } : {}),
+    };
+
+    const existingJob = await ExecutionJob.findOne(matchingJobQuery).sort({ createdAt: -1 }).lean();
+    const existingResult = existingJob?.resultId
+      ? await ExecutionResult.findById(existingJob.resultId).lean()
+      : null;
+
+    if (existingJob && existingResult) {
+      submission.executionResult = {
+        status: existingResult.status,
+        executedAt: existingJob.completedAt || existingResult.createdAt || now,
+        executionJobId: existingJob._id,
+        executionResultId: existingResult._id,
+        sourceRevision: existingJob.sourceRevision,
+        stdout: existingResult.stdout || '',
+        stderr: existingResult.stderr || '',
+        compileOutput: existingResult.compileOutput || '',
+        durationMs: typeof existingResult.durationMs === 'number' ? existingResult.durationMs : 0,
+        testsSummary: {
+          total: existingResult.summary?.total || 0,
+          passed: existingResult.summary?.passed || 0,
+          failed: existingResult.summary?.failed || 0,
+          score: existingResult.summary?.score || 0,
+          totalPoints: existingResult.summary?.totalPoints || 0,
+          earnedPoints: existingResult.summary?.earnedPoints || 0,
+        },
+        details: `Matched execution result for exact submitted snapshot (rev ${existingJob.sourceRevision}).`,
+      };
+      await submission.save();
+    } else {
+      const dockerHealth = await checkDockerHealth();
+      if (!dockerHealth.isAvailable) {
+        submission.executionResult = {
+          status: 'UNAVAILABLE',
+          executedAt: null,
+          executionJobId: null,
+          executionResultId: null,
+          sourceRevision: effectiveRevision,
+          stdout: '',
+          stderr: '',
+          compileOutput: '',
+          durationMs: null,
+          testsSummary: { total: 0, passed: 0, failed: 0, score: 0, totalPoints: 0, earnedPoints: 0 },
+          details: 'Execution engine unavailable at submission time. Submission saved for manual evaluation.',
+        };
+        await submission.save();
+      } else if (targetWorkspace) {
+        const snapshotFiles =
+          submittedFiles.length > 0
+            ? submittedFiles.map((f) => ({
+                path: f.path,
+                name: f.name || f.path.split('/').pop(),
+                content: f.content || '',
+                isEntry: Boolean(f.isEntry),
+              }))
+            : [{ path: 'main', name: 'main', content: codeToSubmit, isEntry: true }];
+
+        const queuedJob = await ExecutionJob.create({
+          universityId: assignment.universityId,
+          userId: studentId,
+          workspaceId: targetWorkspace._id,
+          assignmentId: assignment._id,
+          exerciseId: exerciseFilter,
+          submissionId: submission._id,
+          sourceRevision: effectiveRevision,
+          sourceHash,
+          programmingLanguage: submittedLang,
+          mode: hasTestCases ? 'TEST' : 'RUN',
+          status: 'QUEUED',
+          timeoutMs: EXECUTION_DEFAULTS.TIMEOUT_MS,
+          memoryLimitMb: EXECUTION_DEFAULTS.MEMORY_MB,
+          cpuLimit: EXECUTION_DEFAULTS.CPU_LIMIT,
+        });
+
+        await executionQueue.enqueue(queuedJob, {
+          files: snapshotFiles,
+          testCases: hasTestCases ? activeTestCases : [],
+          stdinInput: '',
+          entryFile: null,
+        });
+
+        submission.executionResult = {
+          status: 'PENDING',
+          executedAt: null,
+          executionJobId: queuedJob._id,
+          executionResultId: null,
+          sourceRevision: effectiveRevision,
+          stdout: '',
+          stderr: '',
+          compileOutput: '',
+          durationMs: null,
+          testsSummary: { total: 0, passed: 0, failed: 0, score: 0, totalPoints: 0, earnedPoints: 0 },
+          details: 'Automated execution queued for exact submitted snapshot.',
+        };
+        await submission.save();
+      } else {
+        submission.executionResult = {
+          status: 'NOT_RUN',
+          executedAt: null,
+          executionJobId: null,
+          executionResultId: null,
+          sourceRevision: effectiveRevision,
+          stdout: '',
+          stderr: '',
+          compileOutput: '',
+          durationMs: null,
+          testsSummary: { total: 0, passed: 0, failed: 0, score: 0, totalPoints: 0, earnedPoints: 0 },
+          details: 'No workspace linked for automated execution.',
+        };
+        await submission.save();
+      }
+    }
+
+    // Phase 3: Recalculate LessonProgress automatically based on lab completion rule
+    await recalculateLessonProgressForAssignment(assignment, studentId);
+
     const populated = await Submission.findById(submission._id)
-      .populate('assignmentId', 'title totalMarks passingMarks')
+      .populate('assignmentId', 'title totalMarks passingMarks completionRule')
       .populate('studentId', 'name email studentId');
 
     res.status(201).json({

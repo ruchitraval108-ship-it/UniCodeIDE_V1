@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
 
+export const RESOURCE_TYPES = ['LINK', 'PDF', 'DOCUMENT', 'VIDEO', 'CODE', 'SLIDES'];
+export const RESOURCE_STATUSES = ['PUBLISHED', 'DRAFT'];
+
 const resourceSchema = new mongoose.Schema(
   {
     title: {
@@ -7,9 +10,14 @@ const resourceSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    description: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     type: {
       type: String,
-      enum: ['LINK', 'PDF', 'DOCUMENT', 'CODE', 'SLIDES'],
+      enum: RESOURCE_TYPES,
       default: 'LINK',
     },
     url: {
@@ -24,6 +32,36 @@ const resourceSchema = new mongoose.Schema(
     language: {
       type: String,
       default: 'javascript',
+    },
+    status: {
+      type: String,
+      enum: RESOURCE_STATUSES,
+      default: 'PUBLISHED',
+    },
+    storageKey: {
+      type: String,
+      default: null,
+    },
+    mimeType: {
+      type: String,
+      default: null,
+    },
+    fileSize: {
+      type: Number,
+      default: null,
+    },
+    originalName: {
+      type: String,
+      default: null,
+    },
+    uploadedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    uploadedAt: {
+      type: Date,
+      default: null,
     },
   },
   { _id: true }

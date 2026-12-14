@@ -7,6 +7,7 @@ export function CodeEditor({
   onChange,
   settings = {},
   onSave,
+  readOnly = false,
 }) {
   const editorRef = useRef(null);
 
@@ -93,6 +94,7 @@ export function CodeEditor({
         onChange={(val) => onChange && onChange(val || '')}
         onMount={handleEditorDidMount}
         options={{
+          readOnly,
           fontSize: settings.fontSize || 14,
           tabSize: settings.tabSize || 4,
           wordWrap: settings.wordWrap || 'on',

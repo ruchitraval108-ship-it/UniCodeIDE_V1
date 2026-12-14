@@ -67,9 +67,8 @@ const ExamSessionPage = lazyNamed(() => import('./pages/exams/ExamSessionPage'),
 const LabManagementPage = lazy(() => import('./pages/admin/LabManagementPage'));
 const LabAuditPage = lazy(() => import('./pages/admin/LabAuditPage'));
 
-// Student LMS & Certification Pages
-const StudentGradesPage = lazy(() => import('./pages/student/StudentGradesPage'));
-const StudentCertificatesPage = lazy(() => import('./pages/student/StudentCertificatesPage'));
+// Student LMS & Grades Pages
+import StudentGradesPage from './pages/student/StudentGradesPage';
 
 // Shared User Profile
 const UserProfilePage = lazy(() => import('./pages/profile/UserProfilePage'));
@@ -589,14 +588,6 @@ function App() {
                 }
               />
               <Route
-                path="student/certificates"
-                element={
-                  <ProtectedRoute allowedRoles={[ROLES.STUDENT]}>
-                    <StudentCertificatesPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
                 path="student/profile"
                 element={
                   <ProtectedRoute allowedRoles={[ROLES.STUDENT]}>
@@ -624,7 +615,6 @@ function App() {
             <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
-        </Router>
         </Router>
       </AuthProvider>
     </ThemeProvider>
