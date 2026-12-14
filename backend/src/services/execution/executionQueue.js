@@ -5,7 +5,7 @@ import { ExecutionResult } from '../../models/ExecutionResult.js';
 import { Submission } from '../../models/Submission.js';
 import { Assignment } from '../../models/Assignment.js';
 import { recalculateLessonProgressForAssignment } from '../lms/labProgressService.js';
-import { runDockerSandbox, killAndRemoveContainer } from './dockerService.js';
+import { runCodeSandbox, killAndRemoveContainer } from './dockerService.js';
 import { runAssignmentTests } from './testRunner.js';
 
 class ExecutionQueueManager extends EventEmitter {
