@@ -1,10 +1,14 @@
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import { ENV } from './config/env.js';
 import apiRoutes from './routes/index.js';
 import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 
 const app = express();
+
+// Enable gzip compression for API responses
+app.use(compression());
 
 // Secure CORS configuration
 // Secure CORS configuration with production domain validation

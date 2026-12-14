@@ -11,6 +11,8 @@ import {
   truncateOutput,
 } from './executionSecurity.js';
 import { LANGUAGE_RUNTIMES, resolveEntryFile } from './languageRuntimes.js';
+import { ENV } from '../../config/env.js';
+import { checkPistonHealth, runPistonSandbox } from './pistonService.js';
 
 const execAsync = promisify(exec);
 
@@ -553,4 +555,65 @@ export async function sweepOrphanContainers() {
   } catch (err) {
     return 0;
   }
+}
+
+/**
+ * Checks active execution engine availability (Docker-first with Piston fallback in 'auto' mode)
+ */
+export async function checkExecutionEngineHealth(force = false) {
+  const mode = ENV.EXECUTION_MODE;
+
+  if (mode === 'piston') {
+    const piston = await checkPistonHealth(force);
+    return {
+      isAvailable: piston.isAvailable,
+      activeEngine: piston.isAvailable ? 'piston' : null,
+      version: piston.isAvailable ? `piston (${piston.runtimeCount} runtimes)` : null,
+      error: piston.error,
+      docker: { available: false, version: null, error: 'Skipped (EXECUTION_MODE=piston)' },
+      piston,
+    };
+  }
+
+  const docker = await checkDockerHealth(force);
+  if (docker.isAvailable || mode === 'docker') {
+    return {
+      isAvailable: docker.isAvailable,
+      activeEngine: docker.isAvailable ? 'docker' : null,
+      version: docker.version,
+      error: docker.error,
+      docker: { available: docker.isAvailable, version: docker.version, error: docker.error },
+      piston: null,
+    };
+  }
+
+  // Auto fallback to Piston when Docker daemon is unavailable (e.g. Railway)
+  const piston = await checkPistonHealth(force);
+  return {
+    isAvailable: piston.isAvailable,
+    activeEngine: piston.isAvailable ? 'piston' : null,
+    version: piston.isAvailable ? `piston (${piston.runtimeCount} runtimes)` : null,
+    error: piston.isAvailable ? null : `Docker: ${docker.error}; Piston: ${piston.error}`,
+    docker: { available: false, version: null, error: docker.error },
+    piston,
+  };
+}
+
+/**
+ * Unified sandbox runner: uses Docker if available, otherwise falls back to Piston
+ */
+export async function runCodeSandbox(options) {
+  const health = await checkExecutionEngineHealth();
+  if (!health.isAvailable) {
+    const error = new Error('Code execution temporarily unavailable. Your workspace is safe and saved.');
+    error.code = 'EXECUTION_ENGINE_UNAVAILABLE';
+    error.statusCode = 503;
+    throw error;
+  }
+
+  if (health.activeEngine === 'piston') {
+    return runPistonSandbox(options);
+  }
+
+  return runDockerSandbox(options);
 }

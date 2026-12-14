@@ -2,7 +2,7 @@ import { Workspace } from '../../models/Workspace.js';
 import { Assignment } from '../../models/Assignment.js';
 import { ExecutionJob } from '../../models/ExecutionJob.js';
 import { ExecutionResult } from '../../models/ExecutionResult.js';
-import { checkDockerHealth } from './dockerService.js';
+import { checkExecutionEngineHealth } from './dockerService.js';
 import { executionQueue } from './executionQueue.js';
 import {
   checkRateLimit,
@@ -82,8 +82,8 @@ export class ExecutionService {
       }
     }
 
-    // 3. Docker health check
-    const health = await checkDockerHealth();
+    // 3. Execution engine health check (Docker or Piston fallback)
+    const health = await checkExecutionEngineHealth();
     if (!health.isAvailable) {
       const err = new Error('Code execution temporarily unavailable. Your workspace is safe and saved.');
       err.code = 'EXECUTION_ENGINE_UNAVAILABLE';

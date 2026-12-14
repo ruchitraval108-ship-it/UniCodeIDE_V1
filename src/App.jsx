@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -6,89 +6,103 @@ import { ProtectedRoute } from './auth/ProtectedRoute';
 import { ROLES } from './auth/roles';
 import { getDefaultDashboardRoute } from './auth/authUtils';
 
-// Layouts
+// Layouts & Primary Landing Page (kept eager for instant first paint on '/')
 import PublicLayout from './layouts/PublicLayout';
-import AuthenticatedLayout from './layouts/AuthenticatedLayout';
+import Home from './pages/public/Home';
+import { ServerError, Unauthorized, NotFound } from './pages/errors/NotFound';
+
+const AuthenticatedLayout = lazy(() => import('./layouts/AuthenticatedLayout'));
+
+// Helper for named exports with React.lazy
+const lazyNamed = (importer, exportName) =>
+  lazy(() => importer().then((m) => ({ default: m[exportName] })));
 
 // Public Pages
-import Home from './pages/public/Home';
-import About from './pages/public/About';
-import Contact from './pages/public/Contact';
-import Features from './pages/public/Features';
-import Pricing from './pages/public/Pricing';
-import Docs from './pages/public/Docs';
-import FAQ from './pages/public/FAQ';
+const About = lazy(() => import('./pages/public/About'));
+const Contact = lazy(() => import('./pages/public/Contact'));
+const Features = lazy(() => import('./pages/public/Features'));
+const Pricing = lazy(() => import('./pages/public/Pricing'));
+const Docs = lazy(() => import('./pages/public/Docs'));
+const FAQ = lazy(() => import('./pages/public/FAQ'));
 
 // Auth Pages
-import Login from './pages/auth/Login';
-import Register from './pages/auth/Register';
-import ForgotPassword from './pages/auth/ForgotPassword';
-import ResetPassword from './pages/auth/ResetPassword';
+const Login = lazy(() => import('./pages/auth/Login'));
+const Register = lazy(() => import('./pages/auth/Register'));
+const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/auth/ResetPassword'));
 
 // Role Dashboards
-import SuperAdminDashboard from './pages/dashboard/SuperAdminDashboard';
-import UniversityAdminDashboard from './pages/dashboard/UniversityAdminDashboard';
-import TeacherDashboard from './pages/dashboard/TeacherDashboard';
-import StudentDashboard from './pages/dashboard/StudentDashboard';
+const SuperAdminDashboard = lazy(() => import('./pages/dashboard/SuperAdminDashboard'));
+const UniversityAdminDashboard = lazy(() => import('./pages/dashboard/UniversityAdminDashboard'));
+const TeacherDashboard = lazy(() => import('./pages/dashboard/TeacherDashboard'));
+const StudentDashboard = lazy(() => import('./pages/dashboard/StudentDashboard'));
 
 // LMS Pages
-import DepartmentManagement from './pages/lms/admin/DepartmentManagement';
-import CourseManagement from './pages/lms/admin/CourseManagement';
-import CourseDetailsAdmin from './pages/lms/admin/CourseDetailsAdmin';
-import TeacherCourseList from './pages/lms/teacher/TeacherCourseList';
-import CourseBuilder from './pages/lms/teacher/CourseBuilder';
-import StudentCourseList from './pages/lms/student/StudentCourseList';
-import StudentCourseDetail from './pages/lms/student/StudentCourseDetail';
-import StudentLearningExperience from './pages/lms/student/StudentLearningExperience';
+const DepartmentManagement = lazy(() => import('./pages/lms/admin/DepartmentManagement'));
+const CourseManagement = lazy(() => import('./pages/lms/admin/CourseManagement'));
+const CourseDetailsAdmin = lazy(() => import('./pages/lms/admin/CourseDetailsAdmin'));
+const TeacherCourseList = lazy(() => import('./pages/lms/teacher/TeacherCourseList'));
+const CourseBuilder = lazy(() => import('./pages/lms/teacher/CourseBuilder'));
+const StudentCourseList = lazy(() => import('./pages/lms/student/StudentCourseList'));
+const StudentCourseDetail = lazy(() => import('./pages/lms/student/StudentCourseDetail'));
+const StudentLearningExperience = lazy(() => import('./pages/lms/student/StudentLearningExperience'));
 
 // Assignment & Submission Pages
-import TeacherAssignmentList from './pages/assignment/teacher/TeacherAssignmentList';
-import TeacherAssignmentEditor from './pages/assignment/teacher/TeacherAssignmentEditor';
-import TeacherSubmissionsList from './pages/assignment/teacher/TeacherSubmissionsList';
-import TeacherSubmissionReview from './pages/assignment/teacher/TeacherSubmissionReview';
-import StudentAssignmentList from './pages/assignment/student/StudentAssignmentList';
-import StudentAssignmentWorkspace from './pages/assignment/student/StudentAssignmentWorkspace';
-import StudentSubmissionDetail from './pages/assignment/student/StudentSubmissionDetail';
-import { CloudWorkspacePage } from './pages/workspace/CloudWorkspacePage';
+const TeacherAssignmentList = lazy(() => import('./pages/assignment/teacher/TeacherAssignmentList'));
+const TeacherAssignmentEditor = lazy(() => import('./pages/assignment/teacher/TeacherAssignmentEditor'));
+const TeacherSubmissionsList = lazy(() => import('./pages/assignment/teacher/TeacherSubmissionsList'));
+const TeacherSubmissionReview = lazy(() => import('./pages/assignment/teacher/TeacherSubmissionReview'));
+const StudentAssignmentList = lazy(() => import('./pages/assignment/student/StudentAssignmentList'));
+const StudentAssignmentWorkspace = lazy(() => import('./pages/assignment/student/StudentAssignmentWorkspace'));
+const StudentSubmissionDetail = lazy(() => import('./pages/assignment/student/StudentSubmissionDetail'));
+const CloudWorkspacePage = lazyNamed(() => import('./pages/workspace/CloudWorkspacePage'), 'CloudWorkspacePage');
 
 // Examination Pages
-import { ExamListPage } from './pages/exams/ExamListPage';
-import { ExamBuilderPage } from './pages/exams/ExamBuilderPage';
-import { ExamMonitoringPage } from './pages/exams/ExamMonitoringPage';
-import { ExamSessionPage } from './pages/exams/ExamSessionPage';
+const ExamListPage = lazyNamed(() => import('./pages/exams/ExamListPage'), 'ExamListPage');
+const ExamBuilderPage = lazyNamed(() => import('./pages/exams/ExamBuilderPage'), 'ExamBuilderPage');
+const ExamMonitoringPage = lazyNamed(() => import('./pages/exams/ExamMonitoringPage'), 'ExamMonitoringPage');
+const ExamSessionPage = lazyNamed(() => import('./pages/exams/ExamSessionPage'), 'ExamSessionPage');
 
 // Computer Lab Management Pages
-import LabManagementPage from './pages/admin/LabManagementPage';
-import LabAuditPage from './pages/admin/LabAuditPage';
+const LabManagementPage = lazy(() => import('./pages/admin/LabManagementPage'));
+const LabAuditPage = lazy(() => import('./pages/admin/LabAuditPage'));
 
 // Student LMS & Certification Pages
-import StudentGradesPage from './pages/student/StudentGradesPage';
-import StudentCertificatesPage from './pages/student/StudentCertificatesPage';
+const StudentGradesPage = lazy(() => import('./pages/student/StudentGradesPage'));
+const StudentCertificatesPage = lazy(() => import('./pages/student/StudentCertificatesPage'));
 
 // Shared User Profile
-import UserProfilePage from './pages/profile/UserProfilePage';
+const UserProfilePage = lazy(() => import('./pages/profile/UserProfilePage'));
 
 // Teacher Management Pages
-import TeacherStudentsPage from './pages/teacher/TeacherStudentsPage';
-import TeacherReportsPage from './pages/teacher/TeacherReportsPage';
-import TeacherSettingsPage from './pages/teacher/TeacherSettingsPage';
+const TeacherStudentsPage = lazy(() => import('./pages/teacher/TeacherStudentsPage'));
+const TeacherReportsPage = lazy(() => import('./pages/teacher/TeacherReportsPage'));
+const TeacherSettingsPage = lazy(() => import('./pages/teacher/TeacherSettingsPage'));
 
 // University Admin Management Pages
-import UniversityTeachersPage from './pages/admin/UniversityTeachersPage';
-import UniversityStudentsPage from './pages/admin/UniversityStudentsPage';
-import UniversityBatchesPage from './pages/admin/UniversityBatchesPage';
-import UniversityReportsPage from './pages/admin/UniversityReportsPage';
-import UniversitySettingsPage from './pages/admin/UniversitySettingsPage';
+const UniversityTeachersPage = lazy(() => import('./pages/admin/UniversityTeachersPage'));
+const UniversityStudentsPage = lazy(() => import('./pages/admin/UniversityStudentsPage'));
+const UniversityBatchesPage = lazy(() => import('./pages/admin/UniversityBatchesPage'));
+const UniversityReportsPage = lazy(() => import('./pages/admin/UniversityReportsPage'));
+const UniversitySettingsPage = lazy(() => import('./pages/admin/UniversitySettingsPage'));
 
 // Super Admin Management Pages
-import SuperAdminUniversitiesPage from './pages/admin/SuperAdminUniversitiesPage';
-import SuperAdminUsersPage from './pages/admin/SuperAdminUsersPage';
-import SuperAdminAnalyticsPage from './pages/admin/SuperAdminAnalyticsPage';
-import SuperAdminHealthPage from './pages/admin/SuperAdminHealthPage';
-import SuperAdminSettingsPage from './pages/admin/SuperAdminSettingsPage';
+const SuperAdminUniversitiesPage = lazy(() => import('./pages/admin/SuperAdminUniversitiesPage'));
+const SuperAdminUsersPage = lazy(() => import('./pages/admin/SuperAdminUsersPage'));
+const SuperAdminAnalyticsPage = lazy(() => import('./pages/admin/SuperAdminAnalyticsPage'));
+const SuperAdminHealthPage = lazy(() => import('./pages/admin/SuperAdminHealthPage'));
+const SuperAdminSettingsPage = lazy(() => import('./pages/admin/SuperAdminSettingsPage'));
 
-// Error Pages
-import NotFound, { ServerError, Unauthorized } from './pages/errors/NotFound';
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background text-muted-foreground text-sm">
+      <div className="flex items-center gap-2.5">
+        <span className="h-4 w-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+        <span>Loading UniCodeIDE...</span>
+      </div>
+    </div>
+  );
+}
 
 // Redirect /app root to the user's role-specific dashboard
 function AppIndexRedirect() {
@@ -101,7 +115,8 @@ function App() {
     <ThemeProvider>
       <AuthProvider>
         <Router>
-          <Routes>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
             {/* Public Website Routes */}
             <Route
               path="/"
@@ -607,7 +622,9 @@ function App() {
 
             {/* Catch-all route to display 404 error page */}
             <Route path="*" element={<NotFound />} />
-          </Routes>
+            </Routes>
+          </Suspense>
+        </Router>
         </Router>
       </AuthProvider>
     </ThemeProvider>

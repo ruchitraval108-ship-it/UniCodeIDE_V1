@@ -1,5 +1,5 @@
 import { executionService } from '../services/execution/executionService.js';
-import { checkDockerHealth } from '../services/execution/dockerService.js';
+import { checkExecutionEngineHealth } from '../services/execution/dockerService.js';
 import { executionQueue } from '../services/execution/executionQueue.js';
 import { getLanguageCatalog } from '../services/execution/languageRuntimes.js';
 
@@ -68,17 +68,19 @@ export const getWorkspaceExecutions = async (req, res, next) => {
 
 export const getExecutionEngineHealth = async (req, res, next) => {
   try {
-    const health = await checkDockerHealth(true);
+    const health = await checkExecutionEngineHealth(true);
     const metrics = executionQueue.getMetrics();
 
     res.json({
       success: true,
       status: health.isAvailable ? 'EXECUTION_ENGINE_AVAILABLE' : 'EXECUTION_ENGINE_UNAVAILABLE',
+      activeEngine: health.activeEngine,
       docker: {
-        available: health.isAvailable,
+        available: health.docker?.available ?? false,
         version: health.version,
-        error: health.error,
+        error: health.docker?.error ?? health.error,
       },
+      piston: health.piston || null,
       queue: metrics,
     });
   } catch (err) {

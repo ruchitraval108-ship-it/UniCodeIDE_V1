@@ -8,4 +8,6 @@ export const ENV = {
   JWT_SECRET: process.env.JWT_SECRET || 'unicodeide_enterprise_jwt_secret_dev_key_2026_secure',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:5173',
+  EXECUTION_MODE: (process.env.EXECUTION_MODE || 'auto').toLowerCase(),
+  PISTON_API_URL: (process.env.PISTON_API_URL || 'https://emkc.org/api/v2/piston').replace(/\/+$/, ''),
 };

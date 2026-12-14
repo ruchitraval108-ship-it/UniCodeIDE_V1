@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 import { EXECUTION_DEFAULTS } from './executionSecurity.js';
 import { ExecutionJob } from '../../models/ExecutionJob.js';
 import { ExecutionResult } from '../../models/ExecutionResult.js';
-import { runDockerSandbox, killAndRemoveContainer } from './dockerService.js';
+import { runCodeSandbox, killAndRemoveContainer } from './dockerService.js';
 import { runAssignmentTests } from './testRunner.js';
 
 class ExecutionQueueManager extends EventEmitter {
@@ -132,7 +132,7 @@ class ExecutionQueueManager extends EventEmitter {
         };
       } else {
         // Run single workspace entry execution
-        const runRes = await runDockerSandbox({
+        const runRes = await runCodeSandbox({
           jobId,
           language: jobDoc.programmingLanguage,
           files: taskData.files,

@@ -1,4 +1,4 @@
-import { runDockerSandbox } from './dockerService.js';
+import { runCodeSandbox } from './dockerService.js';
 import { normalizeTestOutput } from './executionSecurity.js';
 
 /**
@@ -51,7 +51,7 @@ export async function runAssignmentTests({
     }
 
     try {
-      const execResult = await runDockerSandbox({
+      const execResult = await runCodeSandbox({
         jobId: `${jobId}-tc${i + 1}`,
         language,
         files,
