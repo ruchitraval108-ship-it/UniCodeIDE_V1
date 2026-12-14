@@ -15,13 +15,13 @@ import {
   ShieldAlert,
   Award,
   Calendar,
-  Sparkles,
   Trash2,
   Check,
-  ArrowRight
+  ArrowRight,
+  PanelLeft,
 } from 'lucide-react';
 
-export function Topbar({ onToggleMobile }) {
+export function Topbar({ onToggleMobile, collapsed, onToggleCollapse }) {
   const { user, role, logout } = useAuth();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -76,8 +76,6 @@ export function Topbar({ onToggleMobile }) {
         return <Award className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />;
       case 'EXAM':
         return <Calendar className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />;
-      case 'CERTIFICATE':
-        return <Sparkles className="h-4 w-4 text-primary mt-0.5 shrink-0" />;
       case 'SYSTEM':
       default:
         return <CheckCircle2 className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />;
@@ -132,7 +130,7 @@ export function Topbar({ onToggleMobile }) {
 
   return (
     <header className="sticky top-0 z-30 h-14 bg-background/95 backdrop-blur border-b border-border px-4 sm:px-6 flex items-center justify-between select-none">
-      {/* Left: Mobile Toggle & Context */}
+      {/* Left: Sidebar Toggle & Context */}
       <div className="flex items-center space-x-3">
         <button
           type="button"
@@ -142,6 +140,18 @@ export function Topbar({ onToggleMobile }) {
         >
           <Menu className="h-5 w-5" />
         </button>
+
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            className="hidden md:flex p-1.5 rounded-md border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            <PanelLeft className="h-4 w-4" />
+          </button>
+        )}
 
         <div className="flex items-center space-x-2 text-sm">
           <span className="font-semibold text-foreground hidden sm:inline">

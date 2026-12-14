@@ -1,39 +1,30 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { Activity, CheckCircle2, Server, Database, ShieldCheck, RefreshCw, Cpu } from 'lucide-react';
+import { superAdminService } from '../../services/superAdminService';
+import { Activity, CheckCircle2, AlertTriangle, RefreshCw, AlertCircle } from 'lucide-react';
 
 export default function SuperAdminHealthPage() {
-  const subsystems = [
-    {
-      name: 'Express.js Core API Gateway',
-      status: 'OPERATIONAL',
-      latency: '24ms',
-      uptime: '99.99%',
-      details: 'HTTP/2 REST, JWT auth validation, tenant tenancy checks',
-    },
-    {
-      name: 'MongoDB Replica Set',
-      status: 'OPERATIONAL',
-      latency: '4ms',
-      uptime: '100.0%',
-      details: 'Primary + 2 secondaries, connection pool healthy (12/100 connections)',
-    },
-    {
-      name: 'Docker / Piston Execution Sandbox Engine',
-      status: 'OPERATIONAL',
-      latency: '310ms',
-      uptime: '99.95%',
-      details: 'Isolated container pool (16 warm containers, memory cgroups active)',
-    },
-    {
-      name: 'Desktop Lab Daemon Socket Relays',
-      status: 'OPERATIONAL',
-      latency: '18ms',
-      uptime: '99.98%',
-      details: 'Active lab client heartbeat monitoring & audit logging',
-    },
-  ];
+  const [health, setHealth] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const fetchHealth = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await superAdminService.getHealth();
+      setHealth(res.data || null);
+    } catch (err) {
+      setError(err.message || 'Failed to probe platform health');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHealth();
+  }, [fetchHealth]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-2 sm:p-6 text-left">
@@ -44,53 +35,62 @@ export default function SuperAdminHealthPage() {
             <span>Infrastructure Health & Service Status</span>
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Real-time status of API microservices, database clusters, Docker execution runners, and lab daemons.
+            Live probe of Express API Gateway, MongoDB persistence, and Docker Container Sandbox daemon.
           </p>
         </div>
 
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-2"
-          onClick={() => window.location.reload()}
-        >
-          <RefreshCw className="h-4 w-4" />
-          <span>Refresh Health Checks</span>
+        <Button size="sm" variant="outline" className="gap-2 self-start" onClick={fetchHealth} disabled={loading}>
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Re-verify Health</span>
         </Button>
       </div>
 
-      <div className="p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-500 text-xs flex items-center gap-3">
-        <CheckCircle2 className="h-5 w-5 shrink-0" />
-        <div>
-          <span className="font-bold">All Systems Fully Operational:</span> No platform disruptions, degraded services, or memory ceiling warnings detected across cluster nodes.
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
-      </div>
+      )}
+
+      {health && (
+        <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-semibold">Overall Status:</span>
+            <span className="font-mono font-bold text-emerald-500">{health.status}</span>
+            <span className="text-muted-foreground">· Environment: {health.environment}</span>
+          </div>
+          <div className="text-xs font-mono text-muted-foreground">
+            Uptime: {health.uptimeSeconds}s · Heap: {health.memoryMb?.heapUsed} MB / RSS: {health.memoryMb?.rss} MB
+          </div>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {subsystems.map((sub) => (
-          <Card key={sub.name} className="p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-sm text-foreground">{sub.name}</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 font-semibold flex items-center gap-1">
-                <CheckCircle2 className="h-3 w-3" />
-                {sub.status}
-              </span>
-            </div>
-
-            <p className="text-xs text-muted-foreground">{sub.details}</p>
-
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/50 text-[11px] font-mono">
-              <div>
-                <span className="text-muted-foreground">Response Latency:</span>{' '}
-                <span className="text-foreground font-semibold">{sub.latency}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Rolling Uptime:</span>{' '}
-                <span className="text-emerald-500 font-semibold">{sub.uptime}</span>
-              </div>
-            </div>
-          </Card>
-        ))}
+        {loading ? (
+          <Card className="p-6 text-xs text-muted-foreground col-span-2">Probing backend services...</Card>
+        ) : (
+          (health?.subsystems || []).map((sub) => {
+            const isOk = sub.status === 'OPERATIONAL';
+            return (
+              <Card key={sub.name} className="p-5 space-y-3 border-border">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-sm text-foreground">{sub.name}</span>
+                  <span
+                    className={`text-[10px] font-mono px-2 py-0.5 rounded border font-semibold flex items-center gap-1 ${
+                      isOk
+                        ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
+                        : 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                    }`}
+                  >
+                    {isOk ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                    {sub.status}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">{sub.details}</p>
+              </Card>
+            );
+          })
+        )}
       </div>
     </div>
   );

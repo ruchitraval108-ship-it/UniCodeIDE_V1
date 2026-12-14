@@ -66,3 +66,18 @@ test-results/
 *.temp
 *.bak
 scratch/
+
+# ========================
+# Office temp / lock files
+# ========================
+~$*
+*.docx~
+
+# ========================
+# Packaging reports & draft docs/assets
+# ========================
+SUBMISSION_PACKAGE_*.md
+lj_logo*.png
+UniCodeIDE documentation.pdf
+UniCodeIDE_Documentation_Updated.pdf
+/*.zip

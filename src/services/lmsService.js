@@ -1,4 +1,4 @@
-import { apiClient } from './api';
+import { apiClient, API_BASE_URL, getStoredToken } from './api';
 
 export const lmsService = {
   // --- Departments ---
@@ -119,6 +119,81 @@ export const lmsService = {
 
   async deleteLesson(lessonId) {
     return apiClient(`/lessons/${lessonId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  uploadLessonResource(lessonId, { file, title, description, status, resourceId, onProgress }) {
+    return new Promise((resolve, reject) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      if (title !== undefined) formData.append('title', title);
+      if (description !== undefined) formData.append('description', description);
+      if (status !== undefined) formData.append('status', status);
+      if (resourceId) formData.append('resourceId', resourceId);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE_URL}/lessons/${lessonId}/resources/upload`);
+
+      const token = getStoredToken();
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+
+      if (xhr.upload && typeof onProgress === 'function') {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            onProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(data);
+          } else {
+            const err = new Error(data.message || `Upload failed with status ${xhr.status}`);
+            err.status = xhr.status;
+            reject(err);
+          }
+        } catch {
+          reject(new Error(`Upload failed with status ${xhr.status}`));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error while uploading file'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out'));
+      xhr.send(formData);
+    });
+  },
+
+  async presignLessonResourceUpload(lessonId, data) {
+    return apiClient(`/lessons/${lessonId}/resources/presign-upload`, {
+      method: 'POST',
+      body: data,
+    });
+  },
+
+  async confirmLessonResourceUpload(lessonId, data) {
+    return apiClient(`/lessons/${lessonId}/resources/confirm-upload`, {
+      method: 'POST',
+      body: data,
+    });
+  },
+
+  async getLessonResourceDownloadUrl(lessonId, resourceId, { inline = false } = {}) {
+    const query = inline ? '?inline=true' : '';
+    return apiClient(`/lessons/${lessonId}/resources/${resourceId}/download${query}`);
+  },
+
+  async getLessonResourceContent(lessonId, resourceId) {
+    return apiClient(`/lessons/${lessonId}/resources/${resourceId}/content`);
+  },
+
+  async deleteLessonResource(lessonId, resourceId) {
+    return apiClient(`/lessons/${lessonId}/resources/${resourceId}`, {
       method: 'DELETE',
     });
   },

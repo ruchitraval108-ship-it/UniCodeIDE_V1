@@ -15,11 +15,8 @@ import {
   Calendar,
   FileCheck2,
   Code2,
-  Award,
   User,
   ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
   Sparkles,
   Layers,
   FolderGit2,
@@ -67,12 +64,11 @@ const NAV_ITEMS_BY_ROLE = {
     { label: 'Coding Exams', path: ROUTES.STUDENT.EXAMS, icon: ShieldCheck },
     { label: 'IDE Workspace', path: ROUTES.STUDENT.WORKSPACE, icon: Code2 },
     { label: 'Grades & Marks', path: ROUTES.STUDENT.GRADES, icon: BarChart3 },
-    { label: 'Certificates', path: ROUTES.STUDENT.CERTIFICATES, icon: Award },
     { label: 'Profile', path: ROUTES.STUDENT.PROFILE, icon: User },
   ],
 };
 
-export function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) {
+export function Sidebar({ collapsed, mobileOpen, setMobileOpen }) {
   const { user, role } = useAuth();
   const navItems = NAV_ITEMS_BY_ROLE[role] || NAV_ITEMS_BY_ROLE[ROLES.STUDENT];
   const roleConfig = ROLE_CONFIG[role] || ROLE_CONFIG[ROLES.STUDENT];
@@ -80,23 +76,12 @@ export function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-card border-r border-border text-card-foreground select-none">
       {/* Brand Header */}
-      <div className="h-14 flex items-center justify-between px-4 border-b border-border">
-        {!collapsed ? (
-          <Logo size="default" />
-        ) : (
-          <div className="mx-auto">
-            <Logo size="default" />
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setCollapsed(!collapsed)}
-          className="hidden md:flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
-        </button>
+      <div
+        className={`h-14 flex items-center border-b border-border shrink-0 ${
+          collapsed ? 'justify-center px-2' : 'px-4'
+        }`}
+      >
+        <Logo size="default" showText={!collapsed} />
       </div>
 
       {/* Tenant & Role Identification Banner */}
@@ -160,7 +145,7 @@ export function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) 
     <>
       {/* Desktop/Tablet Sidebar */}
       <aside
-        className={`hidden md:block transition-all duration-200 shrink-0 ${
+        className={`hidden md:block transition-all duration-200 shrink-0 overflow-hidden ${
           collapsed ? 'w-16' : 'w-64'
         }`}
       >

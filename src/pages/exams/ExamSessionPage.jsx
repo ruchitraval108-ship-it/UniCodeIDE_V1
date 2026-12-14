@@ -118,11 +118,40 @@ export function ExamSessionPage() {
   }, [sessionId, isCompleted]);
 
   // 3. Proctoring Signals Hook
-  const { eventCounts, enterFullscreen } = useProctoring({
+  const handleAutoSubmitted = useCallback((res) => {
+    setIsSubmitModalOpen(false);
+    setSubmissionData((prev) => ({
+      ...(prev || {}),
+      ...res,
+      status: res?.sessionStatus || 'AUTO_SUBMITTED',
+      submissionReason: res?.submissionReason || 'INTEGRITY_VIOLATION_LIMIT',
+    }));
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: res?.sessionStatus || 'AUTO_SUBMITTED',
+            submissionReason: res?.submissionReason || 'INTEGRITY_VIOLATION_LIMIT',
+            integrityViolationCount: res?.integrityViolationCount ?? prev.integrityViolationCount,
+          }
+        : prev
+    );
+    setIsCompleted(true);
+  }, []);
+
+  const {
+    violationCount,
+    warningState,
+    isFullscreen,
+    enterFullscreen,
+    dismissWarning,
+  } = useProctoring({
     sessionId,
     isActive: !isCompleted && Boolean(session && session.status === 'IN_PROGRESS'),
     proctoringMode: exam?.proctoringMode || 'BASIC',
-    requireFullscreen: exam?.requireFullscreen || false,
+    initialViolationCount: session?.integrityViolationCount || 0,
+    violationLimit: session?.violationLimit || 3,
+    onAutoSubmitted: handleAutoSubmitted,
   });
 
   // 4. Auto-submit on server deadline expiry
@@ -231,24 +260,79 @@ export function ExamSessionPage() {
   }
 
   if (isCompleted) {
+    const resolvedReason =
+      submissionData?.submissionReason || session?.submissionReason || null;
+    const isIntegrityAutoSubmit = resolvedReason === 'INTEGRITY_VIOLATION_LIMIT';
+    const isAutoSubmit =
+      isIntegrityAutoSubmit ||
+      session?.status === 'AUTO_SUBMITTED' ||
+      submissionData?.status === 'AUTO_SUBMITTED';
+
     return (
       <div className="h-screen flex items-center justify-center bg-background text-foreground p-4">
         <div className="max-w-md w-full p-8 rounded-2xl border border-border bg-card shadow-2xl text-center space-y-4">
-          <div className="h-16 w-16 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="h-8 w-8" />
+          <div
+            className={`h-16 w-16 rounded-full flex items-center justify-center mx-auto ${
+              isIntegrityAutoSubmit
+                ? 'bg-red-500/10 text-red-500'
+                : 'bg-emerald-500/10 text-emerald-500'
+            }`}
+          >
+            {isIntegrityAutoSubmit ? (
+              <AlertTriangle className="h-8 w-8" />
+            ) : (
+              <CheckCircle2 className="h-8 w-8" />
+            )}
           </div>
-          <h2 className="text-xl font-bold text-foreground">Examination Submitted</h2>
+          <h2 className="text-xl font-bold text-foreground">
+            {isIntegrityAutoSubmit
+              ? 'Exam Auto-Submitted'
+              : isAutoSubmit
+              ? 'Examination Auto-Submitted'
+              : 'Examination Submitted'}
+          </h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Your examination attempt #{session?.attemptNumber || 1} has been securely finalized and recorded. All question code was snapshotted for official academic review.
+            {isIntegrityAutoSubmit
+              ? 'Auto-submitted after 3 integrity violations. Your latest saved code and session timeline have been recorded for instructor review.'
+              : `Your examination attempt #${session?.attemptNumber || 1} has been securely finalized and recorded. All question code was snapshotted for official academic review.`}
           </p>
-          <div className="p-3 rounded-lg bg-muted/40 border border-border text-xs font-mono text-left space-y-1">
+          <div className="p-3 rounded-lg bg-muted/40 border border-border text-xs font-mono text-left space-y-1.5">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Status:</span>
-              <span className="text-emerald-500 font-semibold">{session?.status || 'SUBMITTED'}</span>
+              <span
+                className={`font-semibold ${
+                  isIntegrityAutoSubmit ? 'text-red-500' : 'text-emerald-500'
+                }`}
+              >
+                {submissionData?.status || session?.status || 'SUBMITTED'}
+              </span>
+            </div>
+            {isIntegrityAutoSubmit && (
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Reason:</span>
+                <span className="text-red-500 text-right">
+                  Auto-submitted after 3 integrity violations
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Integrity Violations:</span>
+              <span className="text-foreground">
+                {submissionData?.integrityViolationCount ??
+                  session?.integrityViolationCount ??
+                  violationCount}{' '}
+                / {session?.violationLimit || 3}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Submission Time:</span>
-              <span className="text-foreground">{new Date().toLocaleTimeString()}</span>
+              <span className="text-foreground">
+                {submissionData?.submittedAt
+                  ? new Date(submissionData.submittedAt).toLocaleTimeString()
+                  : session?.submittedAt
+                  ? new Date(session.submittedAt).toLocaleTimeString()
+                  : new Date().toLocaleTimeString()}
+              </span>
             </div>
           </div>
           <button
@@ -276,6 +360,18 @@ export function ExamSessionPage() {
 
           <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground">
             Attempt #{session?.attemptNumber || 1}
+          </span>
+
+          <span
+            className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+              violationCount >= 2
+                ? 'bg-red-500/10 text-red-500 border-red-500/30 font-semibold'
+                : violationCount === 1
+                ? 'bg-amber-500/10 text-amber-500 border-amber-500/30 font-semibold'
+                : 'bg-muted text-muted-foreground border-border'
+            }`}
+          >
+            Warnings: {violationCount} / {session?.violationLimit || 3}
           </span>
         </div>
 
@@ -306,6 +402,24 @@ export function ExamSessionPage() {
           </button>
         </div>
       </header>
+
+      {/* Fullscreen prompt banner when not in fullscreen */}
+      {!isFullscreen && !warningState && (
+        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 flex items-center justify-between text-xs shrink-0">
+          <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              Fullscreen mode is recommended for this exam. Switching tabs or exiting fullscreen after entering will be recorded as an integrity warning.
+            </span>
+          </div>
+          <button
+            onClick={enterFullscreen}
+            className="px-3 py-1 rounded bg-amber-600 text-white font-semibold hover:bg-amber-700 transition-colors shrink-0"
+          >
+            Enter Fullscreen
+          </button>
+        </div>
+      )}
 
       {/* 2. Main Workspace Split (Question Problem Statement + Monaco Code Editor) */}
       <div className="flex-1 flex overflow-hidden min-h-0">
@@ -408,6 +522,7 @@ export function ExamSessionPage() {
               onChange={handleEditorChange}
               settings={{ fontSize: 14, tabSize: 4, minimap: true, theme: 'vs-dark' }}
               onSave={saveCurrentWorkspace}
+              readOnly={isCompleted || isSubmitting}
             />
           </div>
 
@@ -433,6 +548,74 @@ export function ExamSessionPage() {
         onClose={() => setIsSubmitModalOpen(false)}
         onConfirm={handleConfirmSubmit}
       />
+
+      {/* 4. Three-Strike Integrity Warning Modal (Strike 1 & Strike 2) */}
+      {warningState && warningState.level !== 'AUTO_SUBMITTED' && (
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div
+            className={`max-w-md w-full rounded-2xl border bg-card p-6 shadow-2xl space-y-4 text-left ${
+              warningState.level === 'FINAL_WARNING'
+                ? 'border-red-500/60'
+                : 'border-amber-500/60'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2.5 rounded-xl shrink-0 ${
+                  warningState.level === 'FINAL_WARNING'
+                    ? 'bg-red-500/10 text-red-500'
+                    : 'bg-amber-500/10 text-amber-500'
+                }`}
+              >
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <div className="space-y-1">
+                <span
+                  className={`text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded ${
+                    warningState.level === 'FINAL_WARNING'
+                      ? 'bg-red-500/15 text-red-500'
+                      : 'bg-amber-500/15 text-amber-500'
+                  }`}
+                >
+                  {warningState.level === 'FINAL_WARNING'
+                    ? `Final Warning (${warningState.count} of ${warningState.limit})`
+                    : `Warning ${warningState.count} of ${warningState.limit}`}
+                </span>
+                <h3 className="text-base font-bold text-foreground pt-1">
+                  {warningState.level === 'FINAL_WARNING'
+                    ? 'Final Integrity Warning'
+                    : 'Exam Integrity Warning'}
+                </h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {warningState.message}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              {!isFullscreen && (
+                <button
+                  onClick={async () => {
+                    await enterFullscreen();
+                    dismissWarning();
+                  }}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                >
+                  Return to Fullscreen & Continue
+                </button>
+              )}
+              {isFullscreen && (
+                <button
+                  onClick={dismissWarning}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                >
+                  Acknowledge & Continue
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

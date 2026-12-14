@@ -169,6 +169,23 @@ const examSessionSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    integrityViolationCount: {
+      type: Number,
+      default: 0,
+    },
+    violationLimit: {
+      type: Number,
+      default: 3,
+    },
+    submissionReason: {
+      type: String,
+      enum: ['MANUAL', 'TIMER_EXPIRY', 'INTEGRITY_VIOLATION_LIMIT', null],
+      default: null,
+    },
+    lastViolationAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

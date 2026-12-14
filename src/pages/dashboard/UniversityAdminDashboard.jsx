@@ -84,9 +84,9 @@ export default function UniversityAdminDashboard() {
     },
     {
       icon: Award,
-      description: 'Semester 1 practical programming certificates ready for issuance',
+      description: 'Semester 1 practical programming evaluations ready for review',
       time: '4 days ago',
-      meta: 'Accreditation',
+      meta: 'Assessments',
     },
   ];
 

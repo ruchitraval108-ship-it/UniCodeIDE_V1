@@ -59,12 +59,37 @@ export const authenticateToken = async (req, res, next) => {
     const decoded = verifyToken(token);
 
     if (getDBStatus()) {
-      const user = await User.findById(decoded.id).populate('universityId', 'name code plan');
+      let user = null;
+      if (typeof decoded.id === 'string' && decoded.id.startsWith('demo-')) {
+        // If user logged in while DB was temporarily offline, resolve their real DB record by email
+        if (decoded.email) {
+          user = await User.findOne({ email: decoded.email.toLowerCase() }).populate(
+            'universityId',
+            'name code plan status'
+          );
+        }
+      } else {
+        user = await User.findById(decoded.id).populate('universityId', 'name code plan status');
+      }
       if (!user) {
         return res.status(401).json({ success: false, message: 'User no longer exists' });
       }
       if (user.status !== 'ACTIVE') {
         return res.status(403).json({ success: false, message: 'Account is inactive or suspended' });
+      }
+      if (user.role !== 'SUPER_ADMIN') {
+        if (!user.universityId) {
+          return res.status(403).json({
+            success: false,
+            message: 'Access denied: Account is missing a valid university tenant',
+          });
+        }
+        if (user.universityId.status === 'SUSPENDED') {
+          return res.status(403).json({
+            success: false,
+            message: 'Access denied: Your university tenant is currently suspended',
+          });
+        }
       }
       req.user = user;
     } else {

@@ -10,21 +10,48 @@ try {
 }
 
 let isConnected = false;
+let retryTimer = null;
+
+mongoose.connection.on('connected', () => {
+  isConnected = true;
+});
+
+mongoose.connection.on('disconnected', () => {
+  isConnected = false;
+});
+
+mongoose.connection.on('error', () => {
+  isConnected = false;
+});
 
 export const connectDB = async () => {
-  if (isConnected) return;
+  if (isConnected || mongoose.connection.readyState === 1) {
+    isConnected = true;
+    return;
+  }
 
   try {
     const conn = await mongoose.connect(ENV.MONGODB_URI, {
-      serverSelectionTimeoutMS: 3000,
+      serverSelectionTimeoutMS: 15000,
+      connectTimeoutMS: 15000,
     });
     isConnected = true;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     console.log(`[Database] MongoDB Connected: ${conn.connection.host}`);
   } catch (error) {
     isConnected = false;
     console.warn(`[Database] MongoDB connection warning: ${error.message}`);
-    console.warn('[Database] Backend will operate with mock seed data fallback if database is offline.');
+    console.warn('[Database] Retrying MongoDB connection in 5s...');
+    if (!retryTimer) {
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        connectDB();
+      }, 5000);
+    }
   }
 };
 
-export const getDBStatus = () => isConnected;
+export const getDBStatus = () => isConnected || mongoose.connection.readyState === 1;

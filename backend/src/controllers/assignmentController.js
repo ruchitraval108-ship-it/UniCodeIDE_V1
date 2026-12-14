@@ -4,6 +4,77 @@ import { Module } from '../models/Module.js';
 import { Lesson } from '../models/Lesson.js';
 import { Enrollment } from '../models/Enrollment.js';
 import { Submission } from '../models/Submission.js';
+import {
+  evaluateAssignmentCompletion,
+  getTeacherLabProgress,
+} from '../services/lms/labProgressService.js';
+import { storageService } from '../services/storage/storageService.js';
+
+function sanitizeAssignmentResourcesForStudent(resources = []) {
+  return (resources || [])
+    .filter((r) => !r?.status || r.status === 'PUBLISHED')
+    .map((r) => {
+      const obj = typeof r?.toObject === 'function' ? r.toObject() : { ...r };
+      const hasUploadedFile = Boolean(obj.storageKey);
+      delete obj.storageKey;
+      delete obj.uploadedBy;
+      return {
+        ...obj,
+        hasUploadedFile,
+      };
+    });
+}
+
+function maskAssignmentTestCases(testCases = []) {
+  return (testCases || []).map((tc) => {
+    const plain = typeof tc?.toObject === 'function' ? tc.toObject() : tc;
+    const isHidden = plain?.isHidden === true;
+    return {
+      _id: plain?._id,
+      name: plain?.name,
+      points: plain?.points,
+      isHidden,
+      input: isHidden ? '[HIDDEN_TEST_CASE]' : plain?.input,
+      expectedOutput: isHidden ? '[HIDDEN_TEST_CASE]' : plain?.expectedOutput,
+    };
+  });
+}
+
+function maskAssignmentExercisesForStudent(exercises = []) {
+  return (exercises || []).map((ex) => ({
+    ...ex,
+    testCases: maskAssignmentTestCases(ex.testCases),
+  }));
+}
+
+function normalizeExercisesInput(exercises = []) {
+  if (!Array.isArray(exercises)) return [];
+  return exercises.map((ex, idx) => ({
+    ...(ex._id ? { _id: ex._id } : {}),
+    title: String(ex.title || `Exercise ${idx + 1}`).trim(),
+    description: ex.description || '',
+    instructions: ex.instructions || '',
+    programmingLanguage: (ex.programmingLanguage || 'PYTHON').toUpperCase(),
+    starterCode: ex.starterCode || '',
+    marks: Math.max(1, Number(ex.marks) || 10),
+    order: idx + 1,
+    isRequired: ex.isRequired !== false,
+    testCases: Array.isArray(ex.testCases) ? ex.testCases : [],
+  }));
+}
+
+async function verifyTeacherAssignmentAccess(user, assignment) {
+  if (user.role !== 'TEACHER') return true;
+  const userId = (user._id || user.id).toString();
+  const createdById = assignment.createdBy?._id?.toString() || assignment.createdBy?.toString();
+  if (createdById && createdById === userId) return true;
+
+  const courseId = assignment.courseId?._id || assignment.courseId;
+  if (!courseId) return false;
+
+  const course = await Course.findById(courseId).select('instructors').lean();
+  return Boolean(course?.instructors?.some((id) => id.toString() === userId));
+}
 
 export const getAssignments = async (req, res) => {
   try {
@@ -35,11 +106,21 @@ export const getAssignments = async (req, res) => {
       filter.courseId = { $in: enrolledCourseIds };
       filter.status = 'PUBLISHED';
     } else if (req.user.role === 'TEACHER') {
+      const teacherId = req.user._id || req.user.id;
       if (req.query.status) {
         filter.status = req.query.status;
       }
       if (req.query.myAssignments === 'true') {
-        filter.createdBy = req.user._id || req.user.id;
+        filter.createdBy = teacherId;
+      } else {
+        const taughtCourses = await Course.find({
+          ...(universityId ? { universityId } : {}),
+          instructors: teacherId,
+        })
+          .select('_id')
+          .lean();
+        const taughtCourseIds = taughtCourses.map((c) => c._id);
+        filter.$or = [{ createdBy: teacherId }, { courseId: { $in: taughtCourseIds } }];
       }
     } else if (req.query.status) {
       filter.status = req.query.status;
@@ -105,6 +186,16 @@ export const getAssignments = async (req, res) => {
       const aObj = a.toObject();
       const now = new Date();
       const isOverdue = new Date(a.dueDate) < now;
+
+      if (req.user.role === 'STUDENT') {
+        if (Array.isArray(aObj.testCases)) {
+          aObj.testCases = maskAssignmentTestCases(aObj.testCases);
+        }
+        if (Array.isArray(aObj.exercises) && aObj.exercises.length > 0) {
+          aObj.exercises = maskAssignmentExercisesForStudent(aObj.exercises);
+        }
+        aObj.resources = sanitizeAssignmentResourcesForStudent(aObj.resources);
+      }
 
       return {
         ...aObj,
@@ -185,16 +276,35 @@ export const getAssignmentById = async (req, res) => {
         (!isOverdue || assignment.allowLateSubmission) &&
         submittedAttempts.length < assignment.maxAttempts;
 
+      const assignmentObj = assignment.toObject();
+      assignmentObj.testCases = maskAssignmentTestCases(assignmentObj.testCases);
+      if (Array.isArray(assignmentObj.exercises) && assignmentObj.exercises.length > 0) {
+        assignmentObj.exercises = maskAssignmentExercisesForStudent(assignmentObj.exercises);
+      }
+      assignmentObj.resources = sanitizeAssignmentResourcesForStudent(assignmentObj.resources);
+
+      const labProgress = await evaluateAssignmentCompletion(assignment, studentId);
+
       return res.json({
         success: true,
         assignment: {
-          ...assignment.toObject(),
+          ...assignmentObj,
           isOverdue,
           canSubmit,
           attemptsUsed: submittedAttempts.length,
           activeDraft,
           submissions: submittedAttempts,
+          labProgress,
         },
+      });
+    }
+
+    // Teacher ownership check
+    const hasTeacherAccess = await verifyTeacherAssignmentAccess(req.user, assignment);
+    if (!hasTeacherAccess) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not assigned to this course or assignment',
       });
     }
 
@@ -252,6 +362,8 @@ export const createAssignment = async (req, res) => {
       starterCode,
       maxAttempts,
       testCases,
+      exercises,
+      completionRule,
       resources,
       status,
     } = req.body;
@@ -327,6 +439,10 @@ export const createAssignment = async (req, res) => {
       starterCode: starterCode || '',
       maxAttempts: Number(maxAttempts) || 3,
       testCases: testCases || [],
+      exercises: normalizeExercisesInput(exercises),
+      completionRule: ['ALL_SUBMITTED', 'ALL_PASSED'].includes(completionRule)
+        ? completionRule
+        : 'ALL_PASSED',
       resources: resources || [],
       createdBy: req.user._id || req.user.id,
       publishedAt: status === 'PUBLISHED' ? new Date() : null,
@@ -364,15 +480,9 @@ export const updateAssignment = async (req, res) => {
     }
 
     // If teacher, verify creator or course instructor
-    if (req.user.role === 'TEACHER') {
-      const isCreator = assignment.createdBy.toString() === (req.user._id || req.user.id).toString();
-      const course = await Course.findById(assignment.courseId);
-      const isInstructor = course?.instructors.some(
-        (id) => id.toString() === (req.user._id || req.user.id).toString()
-      );
-      if (!isCreator && !isInstructor) {
-        return res.status(403).json({ success: false, message: 'Permission denied to edit this assignment' });
-      }
+    const hasTeacherAccess = await verifyTeacherAssignmentAccess(req.user, assignment);
+    if (!hasTeacherAccess) {
+      return res.status(403).json({ success: false, message: 'Permission denied to edit this assignment' });
     }
 
     const allowedFields = [
@@ -390,6 +500,8 @@ export const updateAssignment = async (req, res) => {
       'starterCode',
       'maxAttempts',
       'testCases',
+      'exercises',
+      'completionRule',
       'resources',
       'status',
       'moduleId',
@@ -398,7 +510,8 @@ export const updateAssignment = async (req, res) => {
 
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
-        assignment[field] = req.body[field];
+        assignment[field] =
+          field === 'exercises' ? normalizeExercisesInput(req.body.exercises) : req.body[field];
       }
     });
 
@@ -444,6 +557,11 @@ export const updateAssignmentStatus = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Unauthorized assignment access' });
     }
 
+    const hasTeacherAccess = await verifyTeacherAssignmentAccess(req.user, assignment);
+    if (!hasTeacherAccess) {
+      return res.status(403).json({ success: false, message: 'Permission denied to update assignment status' });
+    }
+
     assignment.status = status;
     if (status === 'PUBLISHED' && !assignment.publishedAt) {
       assignment.publishedAt = new Date();
@@ -472,16 +590,58 @@ export const deleteAssignment = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Unauthorized assignment access' });
     }
 
+    const hasTeacherAccess = await verifyTeacherAssignmentAccess(req.user, assignment);
+    if (!hasTeacherAccess) {
+      return res.status(403).json({ success: false, message: 'Permission denied to delete this assignment' });
+    }
+
+    const keysToDelete = (assignment.resources || [])
+      .map((r) => r?.storageKey)
+      .filter(Boolean);
+
     // Cascade delete submissions
     await Promise.all([
       Submission.deleteMany({ assignmentId: assignment._id }),
       assignment.deleteOne(),
     ]);
 
+    if (keysToDelete.length > 0) {
+      Promise.allSettled(keysToDelete.map((key) => storageService.deleteObject({ key }))).catch(
+        () => {}
+      );
+    }
+
     res.json({
       success: true,
       message: 'Assignment and related submissions deleted successfully',
     });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getAssignmentLabProgress = async (req, res) => {
+  try {
+    const assignment = await Assignment.findById(req.params.id);
+    if (!assignment) {
+      return res.status(404).json({ success: false, message: 'Assignment not found' });
+    }
+
+    const userUni = req.user.universityId?._id?.toString() || req.user.universityId?.toString();
+    if (req.user.role !== 'SUPER_ADMIN' && assignment.universityId.toString() !== userUni) {
+      return res.status(403).json({ success: false, message: 'Unauthorized assignment access' });
+    }
+
+    const hasTeacherAccess = await verifyTeacherAssignmentAccess(req.user, assignment);
+    if (!hasTeacherAccess) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not assigned to this course or assignment',
+      });
+    }
+
+    const progress = await getTeacherLabProgress(assignment);
+    res.json({ success: true, ...progress });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

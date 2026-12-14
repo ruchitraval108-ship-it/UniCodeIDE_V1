@@ -98,6 +98,11 @@ const executionResultSchema = new mongoose.Schema(
       ref: 'Assignment',
       default: null,
     },
+    exerciseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
     examId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Exam',

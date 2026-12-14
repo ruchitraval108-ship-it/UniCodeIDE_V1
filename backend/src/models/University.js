@@ -20,6 +20,32 @@ const universitySchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    domain: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      default: '',
+    },
+    phone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    address: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    website: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    contactPerson: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     status: {
       type: String,
       enum: ['ACTIVE', 'SUSPENDED', 'TRIAL'],
@@ -34,6 +60,7 @@ const universitySchema = new mongoose.Schema(
       maxStudents: { type: Number, default: 30 },
       allowStudentSelfSignup: { type: Boolean, default: true },
       ssoEnabled: { type: Boolean, default: false },
+      labSubnet: { type: String, default: '', trim: true },
     },
   },
   {

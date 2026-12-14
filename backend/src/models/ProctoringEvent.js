@@ -5,6 +5,7 @@ export const PROCTORING_EVENT_TYPES = [
   'QUESTION_OPENED',
   'QUESTION_CHANGED',
   'TAB_HIDDEN',
+  'TAB_SWITCH',
   'TAB_VISIBLE',
   'WINDOW_BLUR',
   'WINDOW_FOCUS',
@@ -78,6 +79,18 @@ const proctoringEventSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: () => ({}),
     },
+    eventId: {
+      type: String,
+      default: null,
+    },
+    countedAsStrike: {
+      type: Boolean,
+      default: false,
+    },
+    violationCount: {
+      type: Number,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -85,5 +98,9 @@ const proctoringEventSchema = new mongoose.Schema(
 );
 
 proctoringEventSchema.index({ sessionId: 1, timestamp: -1 });
+proctoringEventSchema.index(
+  { sessionId: 1, eventId: 1 },
+  { unique: true, partialFilterExpression: { eventId: { $type: 'string' } } }
+);
 
 export const ProctoringEvent = mongoose.model('ProctoringEvent', proctoringEventSchema);

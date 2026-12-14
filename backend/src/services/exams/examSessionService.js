@@ -300,14 +300,27 @@ export class ExamSessionService {
   /**
    * Internal auto-submit or finalizer method
    */
-  async autoSubmitSession(sessionId, submissionType = 'AUTO_SUBMITTED') {
+  async autoSubmitSession(sessionId, submissionType = 'AUTO_SUBMITTED', submissionReason = null) {
     const submittedAt = new Date();
     const targetStatus = submissionType === 'MANUAL' ? 'SUBMITTED' : 'AUTO_SUBMITTED';
+    const resolvedReason =
+      submissionReason || (submissionType === 'MANUAL' ? 'MANUAL' : 'TIMER_EXPIRY');
+    const terminationReason =
+      resolvedReason === 'INTEGRITY_VIOLATION_LIMIT'
+        ? 'Auto-submitted after 3 integrity violations'
+        : null;
 
     // Atomic compare-and-swap transition to prevent duplicate submissions & race conditions
     const session = await ExamSession.findOneAndUpdate(
       { _id: sessionId, status: 'IN_PROGRESS' },
-      { $set: { status: targetStatus, submittedAt } },
+      {
+        $set: {
+          status: targetStatus,
+          submittedAt,
+          submissionReason: resolvedReason,
+          ...(terminationReason ? { terminationReason } : {}),
+        },
+      },
       { new: true }
     );
 
@@ -349,6 +362,8 @@ export class ExamSessionService {
       studentId: session.studentId,
       attemptNumber: session.attemptNumber,
       submissionType,
+      submissionReason: resolvedReason,
+      integrityViolationCount: session.integrityViolationCount || 0,
       submittedAt,
       answers: finalAnswers,
       totalAutomatedScore: totalScore,
@@ -356,8 +371,12 @@ export class ExamSessionService {
     });
 
     // Update session status to SUBMITTED or AUTO_SUBMITTED
-    session.status = submissionType === 'MANUAL' ? 'SUBMITTED' : 'AUTO_SUBMITTED';
+    session.status = targetStatus;
     session.submittedAt = submittedAt;
+    session.submissionReason = resolvedReason;
+    if (terminationReason) {
+      session.terminationReason = terminationReason;
+    }
     session.score = totalScore;
     await session.save();
 
@@ -368,14 +387,22 @@ export class ExamSessionService {
       sessionId: session._id,
       studentId: session.studentId,
       type: submissionType === 'MANUAL' ? 'EXAM_SUBMITTED' : 'AUTO_SUBMITTED',
-      severity: 'INFO',
-      metadata: { totalScore, maxScore: session.maxScore },
+      severity: resolvedReason === 'INTEGRITY_VIOLATION_LIMIT' ? 'ATTENTION' : 'INFO',
+      metadata: {
+        totalScore,
+        maxScore: session.maxScore,
+        submissionReason: resolvedReason,
+        integrityViolationCount: session.integrityViolationCount || 0,
+      },
     });
 
     return {
       success: true,
       submissionId: examSubmission._id,
       status: session.status,
+      submissionReason: resolvedReason,
+      terminationReason: session.terminationReason || null,
+      integrityViolationCount: session.integrityViolationCount || 0,
       submittedAt: session.submittedAt,
       score: totalScore,
       maxScore: session.maxScore,
@@ -598,6 +625,10 @@ export class ExamSessionService {
         currentQuestionIndex: sessionObj.currentQuestionIndex,
         questions: questionDetails,
         proctoringStats: sessionObj.proctoringStats,
+        integrityViolationCount: sessionObj.integrityViolationCount || 0,
+        violationLimit: sessionObj.violationLimit || 3,
+        submissionReason: sessionObj.submissionReason || null,
+        terminationReason: sessionObj.terminationReason || null,
         score: sessionObj.score,
         maxScore: sessionObj.maxScore,
         finalGrade: sessionObj.finalGrade,

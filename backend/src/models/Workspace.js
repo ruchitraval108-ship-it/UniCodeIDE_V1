@@ -154,6 +154,11 @@ const workspaceSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    exerciseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
     examId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Exam',
@@ -225,6 +230,7 @@ const workspaceSchema = new mongoose.Schema(
 
 // Indexes
 workspaceSchema.index({ universityId: 1, ownerId: 1, assignmentId: 1 });
+workspaceSchema.index({ universityId: 1, ownerId: 1, assignmentId: 1, exerciseId: 1 });
 workspaceSchema.index({ ownerId: 1, updatedAt: -1 });
 workspaceSchema.index({ assignmentId: 1, status: 1 });
 

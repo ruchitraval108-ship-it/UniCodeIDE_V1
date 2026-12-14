@@ -5,8 +5,8 @@ const DEMO_ACCOUNTS = [
   {
     id: 'demo-super-admin-01',
     name: 'Eleanor Vance',
-    email: 'superadmin@unicodeide.edu',
-    password: 'password123',
+    email: 'superadmin.demo@unicodeide.edu',
+    password: 'DemoEval#2026',
     role: 'SUPER_ADMIN',
     department: 'Global Platform Administration',
     university: null,
@@ -15,8 +15,8 @@ const DEMO_ACCOUNTS = [
   {
     id: 'demo-univ-admin-01',
     name: 'Dr. Marcus Sterling',
-    email: 'admin@meridian.edu',
-    password: 'password123',
+    email: 'admin.demo@meridian.edu',
+    password: 'DemoEval#2026',
     role: 'UNIVERSITY_ADMIN',
     department: 'Dean of Academic Operations',
     university: {
@@ -30,8 +30,8 @@ const DEMO_ACCOUNTS = [
   {
     id: 'demo-teacher-01',
     name: 'Prof. Sarah Jenkins',
-    email: 'teacher@meridian.edu',
-    password: 'password123',
+    email: 'sarah.demo@meridian.edu',
+    password: 'DemoEval#2026',
     role: 'TEACHER',
     department: 'Computer Science & Engineering',
     university: {
@@ -44,9 +44,9 @@ const DEMO_ACCOUNTS = [
   },
   {
     id: 'demo-student-01',
-    name: 'Alex Rivera',
-    email: 'student@meridian.edu',
-    password: 'password123',
+    name: 'Demo Student 1',
+    email: 'student1.demo@meridian.edu',
+    password: 'DemoEval#2026',
     role: 'STUDENT',
     department: 'B.Tech CS - Year 3 (Batch 2026)',
     university: {
@@ -224,9 +224,9 @@ export const authService = {
    * Export demo accounts for quick UI testing convenience
    */
   getDemoAccounts() {
-    return DEMO_ACCOUNTS.map(({ password: _, ...user }) => ({
+    return DEMO_ACCOUNTS.map(({ password, ...user }) => ({
       ...user,
-      defaultPassword: 'password123',
+      defaultPassword: password,
     }));
   },
 };

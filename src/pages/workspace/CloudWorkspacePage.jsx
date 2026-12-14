@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
+import { useParams, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { workspaceService } from '../../services/workspaceService';
 import { submissionService } from '../../services/submissionService';
+import { assignmentService } from '../../services/assignmentService';
+import { LessonResourceViewer } from '../../components/lms/LessonResourceViewer';
+import { parseSafeExternalVideo } from '../../utils/videoEmbed';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
 import { useBeforeUnloadRecovery } from '../../hooks/useBeforeUnloadRecovery';
 import { useWorkspaceSync } from '../../hooks/useWorkspaceSync';
@@ -31,10 +34,17 @@ import {
   ArrowLeft,
   Files,
   Terminal,
+  Paperclip,
+  Eye,
+  Download,
+  ExternalLink,
+  Loader2,
 } from 'lucide-react';
 
 export function CloudWorkspacePage() {
   const { workspaceId, assignmentId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedExerciseId = searchParams.get('exerciseId');
   const navigate = useNavigate();
   const outletCtx = useOutletContext() || {};
   const { collapsed, setCollapsed } = outletCtx;
@@ -66,6 +76,15 @@ export function CloudWorkspacePage() {
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(null);
+
+  // Instructor Reference Attachments (read-only, separate from workspace files & submissions)
+  const [assignmentAttachments, setAssignmentAttachments] = useState([]);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(false);
+  const [attachmentsError, setAttachmentsError] = useState(null);
+  const [isAttachmentsOpen, setIsAttachmentsOpen] = useState(false);
+  const [activeAttachmentViewer, setActiveAttachmentViewer] = useState(null);
+  const [downloadingAttachmentId, setDownloadingAttachmentId] = useState(null);
+  const [attachmentActionError, setAttachmentActionError] = useState(null);
 
   // Synchronization Hook
   const {
@@ -159,7 +178,7 @@ export function CloudWorkspacePage() {
     try {
       let res;
       if (assignmentId) {
-        res = await workspaceService.getOrCreateAssignmentWorkspace(assignmentId);
+        res = await workspaceService.getOrCreateAssignmentWorkspace(assignmentId, requestedExerciseId);
       } else if (workspaceId) {
         res = await workspaceService.getWorkspaceById(workspaceId);
       } else {
@@ -192,11 +211,69 @@ export function CloudWorkspacePage() {
     } finally {
       setIsLoading(false);
     }
-  }, [workspaceId, assignmentId]);
+  }, [workspaceId, assignmentId, requestedExerciseId]);
 
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  const activeAssignmentId = workspace?.assignmentId?._id || workspace?.assignmentId || assignmentId;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeAssignmentId) {
+      setAssignmentAttachments([]);
+      setAttachmentsError(null);
+      return undefined;
+    }
+
+    const loadAssignmentAttachments = async () => {
+      try {
+        setAttachmentsLoading(true);
+        setAttachmentsError(null);
+        const res = await assignmentService.getAssignment(activeAssignmentId);
+        if (cancelled) return;
+        const rawResources = res?.assignment?.resources || [];
+        const published = rawResources.filter((r) => !r?.status || r.status === 'PUBLISHED');
+        setAssignmentAttachments(published);
+      } catch (err) {
+        if (!cancelled) {
+          setAttachmentsError(err.message || 'Unable to load instructor reference attachments.');
+        }
+      } finally {
+        if (!cancelled) setAttachmentsLoading(false);
+      }
+    };
+
+    loadAssignmentAttachments();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAssignmentId]);
+
+  const handleDownloadAttachment = async (att) => {
+    if (!activeAssignmentId || !att?._id) return;
+    try {
+      setDownloadingAttachmentId(att._id);
+      setAttachmentActionError(null);
+      const data = await assignmentService.getAssignmentResourceDownloadUrl(
+        activeAssignmentId,
+        att._id,
+        { inline: false }
+      );
+      const anchor = document.createElement('a');
+      anchor.href = data.downloadUrl;
+      anchor.download = data.originalName || att.originalName || att.title || 'attachment';
+      anchor.rel = 'noopener noreferrer';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch (err) {
+      setAttachmentActionError(err.message || 'Unable to download attachment right now.');
+    } finally {
+      setDownloadingAttachmentId(null);
+    }
+  };
 
   // 2. Editor Content Change Handler
   const handleContentChange = (newContent) => {
@@ -323,6 +400,9 @@ export function CloudWorkspacePage() {
           sourceCode: entryFile?.content || '',
           files: snapshotFiles,
           programmingLanguage: workspace.language,
+          workspaceId: workspace._id,
+          sourceRevision: workspace.revision,
+          exerciseId: workspace.exerciseId || null,
         }
       );
 
@@ -399,6 +479,46 @@ export function CloudWorkspacePage() {
         onBack={() => navigate('/app/student/dashboard')}
       />
 
+      {/* Multi-Exercise Lab Navigator */}
+      {workspace?.assignmentId?.exercises?.length > 0 && (
+        <div className="bg-card/90 border-b border-border px-4 py-2 flex items-center justify-between gap-3 overflow-x-auto shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[11px] font-mono font-semibold uppercase text-muted-foreground">
+              Lab Exercises ({workspace.assignmentId.completionRule || 'ALL_PASSED'}):
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {[...workspace.assignmentId.exercises]
+              .sort((a, b) => (a.order || 0) - (b.order || 0))
+              .map((ex, idx) => {
+                const isActive =
+                  workspace.exerciseId?.toString() === ex._id?.toString() ||
+                  (!workspace.exerciseId && idx === 0);
+                return (
+                  <button
+                    key={ex._id}
+                    type="button"
+                    onClick={async () => {
+                      if (isActive) return;
+                      if (syncState === SYNC_STATES.PENDING || syncState === SYNC_STATES.OFFLINE) {
+                        await performSave(true);
+                      }
+                      setSearchParams({ exerciseId: ex._id });
+                    }}
+                    className={`px-2.5 py-1 rounded text-xs font-mono transition-colors shrink-0 ${
+                      isActive
+                        ? 'bg-primary text-primary-foreground font-semibold'
+                        : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
+                    }`}
+                  >
+                    {idx + 1}. {ex.title}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
       {/* 2. Offline Awareness Banner */}
       <OfflineBanner isOffline={!isOnline || syncState === SYNC_STATES.OFFLINE} />
 
@@ -434,6 +554,25 @@ export function CloudWorkspacePage() {
             >
               <Settings className="h-5 w-5" />
             </button>
+            {activeAssignmentId && (
+              <button
+                type="button"
+                onClick={() => setIsAttachmentsOpen(true)}
+                className={`relative p-2.5 rounded-lg transition-colors cursor-pointer ${
+                  isAttachmentsOpen
+                    ? 'text-primary bg-primary/10 border-l-2 border-primary'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                }`}
+                title="Instructor Reference Attachments"
+              >
+                <Paperclip className="h-5 w-5" />
+                {assignmentAttachments.length > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-mono font-bold flex items-center justify-center">
+                    {assignmentAttachments.length}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           {/* Bottom Activity Icons: Sidebar Expand/Collapse & Back */}
@@ -698,6 +837,135 @@ export function CloudWorkspacePage() {
           </div>
         </div>
       )}
+
+      {/* Instructor Reference Attachments Modal */}
+      {isAttachmentsOpen && activeAssignmentId && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
+              <div>
+                <h3 className="font-semibold text-foreground text-base flex items-center gap-2">
+                  <Paperclip className="w-4 h-4 text-primary" />
+                  <span>Instructor Reference Attachments</span>
+                </h3>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Read-only reference materials provided by your instructor — separate from your workspace files and submissions.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAttachmentsOpen(false)}
+                className="text-muted-foreground hover:text-foreground cursor-pointer p-1"
+                aria-label="Close attachments"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+              {attachmentActionError && (
+                <div className="p-2.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs">
+                  {attachmentActionError}
+                </div>
+              )}
+
+              {attachmentsLoading ? (
+                <div className="flex items-center justify-center py-10 gap-2 text-xs text-muted-foreground font-mono">
+                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                  <span>Loading reference attachments...</span>
+                </div>
+              ) : attachmentsError ? (
+                <div className="p-4 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs">
+                  {attachmentsError}
+                </div>
+              ) : assignmentAttachments.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground italic border border-dashed border-border rounded-lg">
+                  No instructor reference attachments are published for this coding assignment.
+                </div>
+              ) : (
+                assignmentAttachments.map((att, idx) => {
+                  const isUploaded = Boolean(att.hasUploadedFile || att.storageKey);
+                  const safeEmbed = !isUploaded && att.url ? parseSafeExternalVideo(att.url) : null;
+                  const canPreview =
+                    isUploaded || Boolean(safeEmbed) || (att.type === 'PDF' && Boolean(att.url));
+
+                  return (
+                    <div
+                      key={att._id || idx}
+                      className="p-3.5 rounded-lg border border-border bg-muted/20 text-xs space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground truncate">{att.title}</span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground uppercase shrink-0">
+                          {att.type || 'FILE'}
+                        </span>
+                      </div>
+                      {att.description && (
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                          {att.description}
+                        </p>
+                      )}
+                      {att.originalName && (
+                        <p className="text-[11px] font-mono text-muted-foreground truncate">
+                          {att.originalName}
+                          {att.fileSize ? ` • ${(att.fileSize / 1024).toFixed(1)} KB` : ''}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {canPreview && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveAttachmentViewer(att)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-background hover:bg-muted text-foreground text-xs cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>Preview</span>
+                          </button>
+                        )}
+                        {isUploaded && (
+                          <button
+                            type="button"
+                            disabled={downloadingAttachmentId === att._id}
+                            onClick={() => handleDownloadAttachment(att)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-background hover:bg-muted text-foreground text-xs cursor-pointer disabled:opacity-50"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>
+                              {downloadingAttachmentId === att._id ? 'Preparing...' : 'Download'}
+                            </span>
+                          </button>
+                        )}
+                        {att.url && !safeEmbed && (
+                          <a
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs text-primary hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>Open Link</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <LessonResourceViewer
+        resource={activeAttachmentViewer}
+        onClose={() => setActiveAttachmentViewer(null)}
+        fetchDownloadUrl={(resourceId, opts) =>
+          assignmentService.getAssignmentResourceDownloadUrl(activeAssignmentId, resourceId, opts)
+        }
+        fetchContent={(resourceId) =>
+          assignmentService.getAssignmentResourceContent(activeAssignmentId, resourceId)
+        }
+      />
     </div>
   );
 }

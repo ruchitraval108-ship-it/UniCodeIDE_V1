@@ -22,15 +22,6 @@ const DEFAULT_NOTIFICATIONS_BY_ROLE = {
       timestamp: new Date(Date.now() - 2 * 3600 * 1000).toISOString(), // 2 hours ago
     },
     {
-      id: 'notif-s-3',
-      title: 'Academic Certificate Available',
-      message: 'You completed CS101 course modules! Claim your verifiable certificate.',
-      type: 'CERTIFICATE',
-      link: '/app/student/certificates',
-      read: false,
-      timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(), // 1 day ago
-    },
-    {
       id: 'notif-s-4',
       title: 'Cloud Sandbox Online',
       message: 'Isolated container runtime grid active with 20 language environments.',

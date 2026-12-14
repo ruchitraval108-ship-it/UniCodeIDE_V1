@@ -25,6 +25,7 @@ export default function TeacherSubmissionsList() {
 
   const [assignment, setAssignment] = useState(null);
   const [submissions, setSubmissions] = useState([]);
+  const [labProgress, setLabProgress] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -35,13 +36,15 @@ export default function TeacherSubmissionsList() {
       setLoading(true);
       setError(null);
       if (assignmentId) {
-        const [asgRes, subRes] = await Promise.all([
+        const [asgRes, subRes, progRes] = await Promise.all([
           assignmentService.getAssignment(assignmentId),
           submissionService.getSubmissions({ assignmentId }),
+          assignmentService.getLabProgress(assignmentId).catch(() => null),
         ]);
 
         if (asgRes.success) setAssignment(asgRes.assignment);
         if (subRes.success) setSubmissions(subRes.submissions || []);
+        if (progRes?.success) setLabProgress(progRes);
       } else {
         const subRes = await submissionService.getSubmissions({});
         if (subRes.success) setSubmissions(subRes.submissions || []);
@@ -207,6 +210,77 @@ export default function TeacherSubmissionsList() {
           <div className="text-xs text-muted-foreground mt-0.5">Average Score</div>
         </Card>
       </div>
+
+      {/* Per-Student Lab & Exercise Progress (Phase 3) */}
+      {labProgress && labProgress.students?.length > 0 && (
+        <Card className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Student Lab Progress ({labProgress.completedStudents} / {labProgress.totalEnrolled} Completed)
+              </h3>
+              <p className="text-xs text-muted-foreground font-mono">
+                Completion Rule: {labProgress.completionRule}
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-muted/30 border-b border-border text-[11px] font-mono uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2">Student</th>
+                  <th className="px-3 py-2">Lab Status</th>
+                  <th className="px-3 py-2">Exercises Breakdown</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {labProgress.students.map((st) => (
+                  <tr key={st.student.id}>
+                    <td className="px-3 py-2.5">
+                      <div className="font-medium text-foreground">{st.student.name}</div>
+                      <div className="text-[10px] font-mono text-muted-foreground">
+                        {st.student.studentId || st.student.email}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          st.isCompleted
+                            ? 'bg-emerald-500/10 text-emerald-500'
+                            : 'bg-amber-500/10 text-amber-500'
+                        }`}
+                      >
+                        {st.isCompleted
+                          ? `COMPLETE (${st.completedCount}/${st.totalRequired})`
+                          : `IN PROGRESS (${st.completedCount}/${st.totalRequired})`}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {st.exercises.map((ex) => (
+                          <span
+                            key={ex.exerciseId || ex.order}
+                            className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                              ex.isExerciseComplete
+                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                                : ex.submitted
+                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                                : 'bg-muted border-border text-muted-foreground'
+                            }`}
+                          >
+                            {ex.order}. {ex.title}: {ex.executionStatus}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">

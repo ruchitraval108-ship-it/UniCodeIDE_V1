@@ -11,7 +11,7 @@ const UNIS = ['MERIDIAN', 'STANFORD-X', 'IIT DELHI', 'ETH ZÜRICH', 'MIT LABS', 
 
 const FEATURES = [
   { icon: Terminal, title: 'Cloud IDE', desc: 'Monaco editor with multi-file projects, tabs, resizable panels and 40+ languages powered by our secure execution grid.' },
-  { icon: GraduationCap, title: 'Integrated LMS', desc: 'Courses, lessons, video material, assignments, exams and certificates — everything a CS department needs, unified.' },
+  { icon: GraduationCap, title: 'Integrated LMS', desc: 'Courses, lessons, video material, assignments, exams and progress tracking — everything a CS department needs, unified.' },
   { icon: Shield, title: 'Proctored Exams', desc: 'Timed coding exams with auto-submit, live teacher monitoring and audit trails your accreditation team will love.' },
   { icon: Zap, title: 'Auto-grading', desc: 'Deterministic test-runners score submissions in milliseconds and provide instant, structured feedback to students.' },
   { icon: LineChart, title: 'Analytics', desc: 'Cohort progression, engagement funnels, exam heatmaps and exportable reports for every stakeholder.' },
@@ -246,7 +246,7 @@ export default function Home() {
               {[
                 'Instant execution in 40+ languages',
                 'Auto-saved projects across devices',
-                'Certificates for completed courses',
+                'Grades, marks and instructor feedback',
                 'Progress tracking and streaks'
               ].map(x => (
                 <li key={x} className="flex items-center gap-2 text-foreground">

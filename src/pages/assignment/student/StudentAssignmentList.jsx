@@ -274,10 +274,16 @@ export default function StudentAssignmentList() {
                       </Button>
                     </Link>
                   ) : (
-                    <Link to={`/app/student/assignments/${asg._id}`}>
+                    <Link
+                      to={
+                        !asg.type || asg.type === 'CODING'
+                          ? `/app/student/assignments/${asg._id}/workspace`
+                          : `/app/student/assignments/${asg._id}`
+                      }
+                    >
                       <Button size="sm" className="gap-1.5 text-xs shadow-xs">
                         <PlayCircle className="w-3.5 h-3.5" />
-                        <span>{hasDraft ? 'Resume Solution' : 'Start Solution'}</span>
+                        <span>{hasDraft ? 'Resume in Cloud IDE' : !asg.type || asg.type === 'CODING' ? 'Open in Cloud IDE' : 'Start Solution'}</span>
                       </Button>
                     </Link>
                   )}

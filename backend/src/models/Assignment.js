@@ -25,6 +25,7 @@ export const PROGRAMMING_LANGUAGES = [
 ];
 export const DIFFICULTY_LEVELS = ['EASY', 'MEDIUM', 'HARD'];
 export const ASSIGNMENT_STATUS = ['DRAFT', 'PUBLISHED', 'CLOSED', 'ARCHIVED'];
+export const LAB_COMPLETION_RULES = ['ALL_SUBMITTED', 'ALL_PASSED'];
 
 const testCaseSchema = new mongoose.Schema(
   {
@@ -50,6 +51,50 @@ const testCaseSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+  },
+  { _id: true }
+);
+
+const labExerciseSchema = new mongoose.Schema(
+  {
+    title: {
+      type: String,
+      required: [true, 'Exercise title is required'],
+      trim: true,
+    },
+    description: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    instructions: {
+      type: String,
+      default: '',
+    },
+    programmingLanguage: {
+      type: String,
+      enum: PROGRAMMING_LANGUAGES,
+      default: 'PYTHON',
+    },
+    starterCode: {
+      type: String,
+      default: '',
+    },
+    marks: {
+      type: Number,
+      default: 10,
+      min: 1,
+    },
+    order: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+    isRequired: {
+      type: Boolean,
+      default: true,
+    },
+    testCases: [testCaseSchema],
   },
   { _id: true }
 );
@@ -150,11 +195,25 @@ const assignmentSchema = new mongoose.Schema(
       min: [1, 'At least 1 attempt is required'],
     },
     testCases: [testCaseSchema],
+    exercises: [labExerciseSchema],
+    completionRule: {
+      type: String,
+      enum: LAB_COMPLETION_RULES,
+      default: 'ALL_PASSED',
+    },
     resources: [
       {
         title: { type: String, required: true },
+        description: { type: String, default: '' },
         url: { type: String, default: '' },
         type: { type: String, default: 'LINK' },
+        status: { type: String, enum: ['PUBLISHED', 'DRAFT'], default: 'PUBLISHED' },
+        storageKey: { type: String, default: null },
+        mimeType: { type: String, default: null },
+        fileSize: { type: Number, default: null },
+        originalName: { type: String, default: null },
+        uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        uploadedAt: { type: Date, default: null },
       },
     ],
     createdBy: {

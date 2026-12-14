@@ -39,7 +39,6 @@ export const ROUTES = {
     EXAMS: '/app/student/exams',
     EXAM_SESSION: (sessionId = ':sessionId') => `/app/exam-session/${sessionId}`,
     GRADES: '/app/student/grades',
-    CERTIFICATES: '/app/student/certificates',
     PROFILE: '/app/student/profile',
   },
 

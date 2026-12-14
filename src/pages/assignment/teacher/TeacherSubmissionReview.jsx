@@ -4,6 +4,7 @@ import { submissionService } from '../../../services/submissionService';
 import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { SubmissionStatusBadge } from '../../../components/assignment/SubmissionStatusBadge';
+import { ExecutionResultCard } from '../../../components/assignment/ExecutionResultCard';
 import { LanguageBadge } from '../../../components/assignment/LanguageBadge';
 import {
   ArrowLeft,
@@ -233,6 +234,7 @@ export default function TeacherSubmissionReview() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Source Code Viewer & Instructions Tab */}
         <div className="lg:col-span-7 space-y-4">
+          <ExecutionResultCard submission={submission} />
           <div className="flex items-center gap-2 border-b border-border">
             <button
               type="button"

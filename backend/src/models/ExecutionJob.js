@@ -39,6 +39,11 @@ const executionJobSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    exerciseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
     examId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Exam',
@@ -61,6 +66,11 @@ const executionJobSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 1,
+    },
+    sourceHash: {
+      type: String,
+      default: null,
+      index: true,
     },
     programmingLanguage: {
       type: String,

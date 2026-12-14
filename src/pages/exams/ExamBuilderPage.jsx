@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { examService } from '../../services/examService';
 import { lmsService } from '../../services/lmsService';
+import { CreateQuestionModal } from '../../components/exams/CreateQuestionModal';
 import {
   FileCode2,
   Save,
@@ -24,6 +25,7 @@ export function ExamBuilderPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [isCreateQuestionOpen, setIsCreateQuestionOpen] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -108,6 +110,13 @@ export function ExamBuilderPage() {
         },
       ],
     }));
+  };
+
+  const handleQuestionCreated = (newQuestion, attachImmediately) => {
+    setQuestionsBank((prev) => [newQuestion, ...prev]);
+    if (attachImmediately) {
+      handleAddQuestionFromBank(newQuestion);
+    }
   };
 
   const handleRemoveQuestion = (index) => {
@@ -381,7 +390,17 @@ export function ExamBuilderPage() {
 
           {/* Question Bank Browser */}
           <div className="p-5 rounded-xl border border-border bg-card space-y-3">
-            <h3 className="font-semibold text-xs text-foreground">Add from Question Bank</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-semibold text-xs text-foreground">Add from Question Bank</h3>
+              <button
+                type="button"
+                onClick={() => setIsCreateQuestionOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Create Question</span>
+              </button>
+            </div>
 
             {questionsBank.length > 0 ? (
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -409,11 +428,28 @@ export function ExamBuilderPage() {
                 })}
               </div>
             ) : (
-              <p className="text-[11px] text-muted-foreground">No questions in library.</p>
+              <div className="space-y-2 py-2">
+                <p className="text-[11px] text-muted-foreground">No questions in library yet.</p>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateQuestionOpen(true)}
+                  className="w-full py-2 rounded-lg border border-dashed border-border hover:border-primary/60 hover:bg-muted/30 text-[11px] font-medium text-foreground transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="h-3.5 w-3.5 text-primary" />
+                  <span>Create First Question in Library</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
       </div>
+
+      <CreateQuestionModal
+        isOpen={isCreateQuestionOpen}
+        courseId={formData.courseId || null}
+        onClose={() => setIsCreateQuestionOpen(false)}
+        onCreated={handleQuestionCreated}
+      />
     </div>
   );
 }

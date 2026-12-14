@@ -20,7 +20,16 @@ import {
   FileCode2,
   FileText,
   ShieldAlert,
+  Upload,
+  Paperclip,
 } from 'lucide-react';
+
+const formatAttachmentSize = (bytes) => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
 
 const LANGUAGES = [
   { value: 'PYTHON', label: 'Python 3.11' },
@@ -57,6 +66,20 @@ export default function TeacherAssignmentEditor() {
   const [notification, setNotification] = useState(null);
   const [previewInstructions, setPreviewInstructions] = useState(false);
 
+  // Assignment attachments state
+  const [attachments, setAttachments] = useState([]);
+  const [isAttachmentModalOpen, setIsAttachmentModalOpen] = useState(false);
+  const [editingAttachmentId, setEditingAttachmentId] = useState(null);
+  const [selectedAttachmentFile, setSelectedAttachmentFile] = useState(null);
+  const [attachmentForm, setAttachmentForm] = useState({
+    title: '',
+    description: '',
+    status: 'PUBLISHED',
+  });
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [attachmentProgress, setAttachmentProgress] = useState(0);
+  const [attachmentError, setAttachmentError] = useState(null);
+
   // Form State
   const [form, setForm] = useState({
     title: '',
@@ -75,6 +98,8 @@ export default function TeacherAssignmentEditor() {
     starterCode: '',
     maxAttempts: 3,
     testCases: [],
+    exercises: [],
+    completionRule: 'ALL_PASSED',
   });
 
   const showNotification = (msg, type = 'success') => {
@@ -115,7 +140,10 @@ export default function TeacherAssignmentEditor() {
               starterCode: a.starterCode || '',
               maxAttempts: a.maxAttempts || 3,
               testCases: a.testCases || [],
+              exercises: a.exercises || [],
+              completionRule: a.completionRule || 'ALL_PASSED',
             });
+            setAttachments(a.resources || []);
 
             // Fetch modules for this course
             if (a.courseId?._id || a.courseId) {
@@ -196,6 +224,92 @@ export default function TeacherAssignmentEditor() {
     });
   };
 
+  const handleAddExercise = () => {
+    setForm((prev) => ({
+      ...prev,
+      exercises: [
+        ...(prev.exercises || []),
+        {
+          title: `Exercise ${(prev.exercises || []).length + 1}`,
+          description: '',
+          instructions: '',
+          programmingLanguage: prev.programmingLanguage || 'PYTHON',
+          starterCode: '',
+          marks: 10,
+          order: (prev.exercises || []).length + 1,
+          isRequired: true,
+          testCases: [],
+        },
+      ],
+    }));
+  };
+
+  const handleUpdateExercise = (index, field, value) => {
+    setForm((prev) => {
+      const next = [...(prev.exercises || [])];
+      next[index] = { ...next[index], [field]: value };
+      return { ...prev, exercises: next };
+    });
+  };
+
+  const handleMoveExercise = (index, direction) => {
+    setForm((prev) => {
+      const next = [...(prev.exercises || [])];
+      const target = index + direction;
+      if (target < 0 || target >= next.length) return prev;
+      [next[index], next[target]] = [next[target], next[index]];
+      return {
+        ...prev,
+        exercises: next.map((ex, idx) => ({ ...ex, order: idx + 1 })),
+      };
+    });
+  };
+
+  const handleRemoveExercise = (index) => {
+    setForm((prev) => ({
+      ...prev,
+      exercises: (prev.exercises || [])
+        .filter((_, idx) => idx !== index)
+        .map((ex, idx) => ({ ...ex, order: idx + 1 })),
+    }));
+  };
+
+  const handleAddExerciseTestCase = (exIdx) => {
+    setForm((prev) => {
+      const next = [...(prev.exercises || [])];
+      const tcs = next[exIdx].testCases || [];
+      next[exIdx] = {
+        ...next[exIdx],
+        testCases: [
+          ...tcs,
+          { name: `Test ${tcs.length + 1}`, input: '', expectedOutput: '', points: 10, isHidden: false },
+        ],
+      };
+      return { ...prev, exercises: next };
+    });
+  };
+
+  const handleUpdateExerciseTestCase = (exIdx, tcIdx, field, value) => {
+    setForm((prev) => {
+      const next = [...(prev.exercises || [])];
+      const tcs = [...(next[exIdx].testCases || [])];
+      tcs[tcIdx] = { ...tcs[tcIdx], [field]: value };
+      next[exIdx] = { ...next[exIdx], testCases: tcs };
+      return { ...prev, exercises: next };
+    });
+  };
+
+  const handleRemoveExerciseTestCase = (exIdx, tcIdx) => {
+    setForm((prev) => {
+      const next = [...(prev.exercises || [])];
+      next[exIdx] = {
+        ...next[exIdx],
+        testCases: (next[exIdx].testCases || []).filter((_, i) => i !== tcIdx),
+      };
+      return { ...prev, exercises: next };
+    });
+  };
+
   const handleSubmit = async (targetStatus) => {
     if (!form.title.trim()) {
       showNotification('Assignment title is required', 'error');
@@ -239,6 +353,136 @@ export default function TeacherAssignmentEditor() {
       showNotification(err.message || 'Failed to save assignment', 'error');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const resetAttachmentModal = () => {
+    setEditingAttachmentId(null);
+    setSelectedAttachmentFile(null);
+    setAttachmentForm({ title: '', description: '', status: 'PUBLISHED' });
+    setUploadingAttachment(false);
+    setAttachmentProgress(0);
+    setAttachmentError(null);
+  };
+
+  const handleOpenNewAttachment = () => {
+    resetAttachmentModal();
+    setIsAttachmentModalOpen(true);
+  };
+
+  const handleOpenEditAttachment = (att) => {
+    resetAttachmentModal();
+    setEditingAttachmentId(att._id);
+    setAttachmentForm({
+      title: att.title || '',
+      description: att.description || '',
+      status: att.status || 'PUBLISHED',
+    });
+    setIsAttachmentModalOpen(true);
+  };
+
+  const uploadLargeAttachmentViaPresign = async (file) => {
+    const presignRes = await assignmentService.presignAssignmentResourceUpload(assignmentId, {
+      originalName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      fileSize: file.size,
+    });
+
+    await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', presignRes.uploadUrl);
+      if (file.type) xhr.setRequestHeader('Content-Type', file.type);
+      if (xhr.upload) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            setAttachmentProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        };
+      }
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error(`Direct upload failed with status ${xhr.status}`));
+      };
+      xhr.onerror = () => reject(new Error('Network error during direct upload'));
+      xhr.send(file);
+    });
+
+    return assignmentService.confirmAssignmentResourceUpload(assignmentId, {
+      storageKey: presignRes.key,
+      originalName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      title: attachmentForm.title.trim(),
+      description: attachmentForm.description.trim(),
+      status: attachmentForm.status,
+    });
+  };
+
+  const handleSaveAttachment = async (e) => {
+    e.preventDefault();
+    if (!attachmentForm.title.trim()) return;
+    setAttachmentError(null);
+
+    try {
+      setUploadingAttachment(true);
+      if (selectedAttachmentFile) {
+        setAttachmentProgress(0);
+        const usePresign = selectedAttachmentFile.size > 15 * 1024 * 1024;
+        const res = usePresign
+          ? await uploadLargeAttachmentViaPresign(selectedAttachmentFile)
+          : await assignmentService.uploadAssignmentResource(assignmentId, {
+              file: selectedAttachmentFile,
+              title: attachmentForm.title.trim(),
+              description: attachmentForm.description.trim(),
+              status: attachmentForm.status,
+              resourceId: editingAttachmentId || undefined,
+              onProgress: (pct) => setAttachmentProgress(pct),
+            });
+        if (res?.assignment?.resources) {
+          setAttachments(res.assignment.resources);
+        }
+        showNotification(`Uploaded "${selectedAttachmentFile.name}"`);
+      } else if (editingAttachmentId) {
+        const res = await assignmentService.updateAssignmentResource(
+          assignmentId,
+          editingAttachmentId,
+          {
+            title: attachmentForm.title.trim(),
+            description: attachmentForm.description.trim(),
+            status: attachmentForm.status,
+          }
+        );
+        if (res?.assignment?.resources) {
+          setAttachments(res.assignment.resources);
+        }
+        showNotification('Attachment details updated');
+      } else {
+        setAttachmentError('Please select a file to upload.');
+        return;
+      }
+
+      setIsAttachmentModalOpen(false);
+      resetAttachmentModal();
+    } catch (err) {
+      setAttachmentError(err.message || 'Failed to save attachment');
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const handleDeleteAttachment = async (att) => {
+    if (!window.confirm(`Delete attachment "${att.title}"? This will remove the file from storage.`)) {
+      return;
+    }
+    try {
+      const res = await assignmentService.deleteAssignmentResource(assignmentId, att._id);
+      if (res?.assignment?.resources) {
+        setAttachments(res.assignment.resources);
+      } else {
+        setAttachments((prev) => prev.filter((item) => item._id !== att._id));
+      }
+      showNotification('Attachment deleted');
+    } catch (err) {
+      showNotification(err.message || 'Failed to delete attachment', 'error');
     }
   };
 
@@ -689,6 +933,301 @@ export default function TeacherAssignmentEditor() {
           </div>
         </Card>
 
+        {/* Multi-Exercise Coding Lab Builder (Optional for CODING type) */}
+        {form.type === 'CODING' && (
+          <Card className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  Multi-Exercise Coding Lab Configuration
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Add multiple ordered exercises for a Coding Lab, or leave empty for a standalone coding assignment.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={form.completionRule}
+                  onChange={(e) => setForm({ ...form, completionRule: e.target.value })}
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground"
+                >
+                  <option value="ALL_PASSED">Completion Rule: ALL_PASSED</option>
+                  <option value="ALL_SUBMITTED">Completion Rule: ALL_SUBMITTED</option>
+                </select>
+                <Button type="button" size="sm" variant="outline" onClick={handleAddExercise}>
+                  <Plus className="w-3.5 h-3.5 mr-1" />
+                  <span>Add Exercise</span>
+                </Button>
+              </div>
+            </div>
+
+            {form.exercises?.length > 0 ? (
+              <div className="space-y-4">
+                {form.exercises.map((ex, exIdx) => (
+                  <div key={ex._id || exIdx} className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-mono font-bold text-primary">
+                        Exercise #{exIdx + 1}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveExercise(exIdx, -1)}
+                          disabled={exIdx === 0}
+                          className="px-2 py-0.5 text-[11px] rounded border border-border hover:bg-muted disabled:opacity-40"
+                        >
+                          Up
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveExercise(exIdx, 1)}
+                          disabled={exIdx === form.exercises.length - 1}
+                          className="px-2 py-0.5 text-[11px] rounded border border-border hover:bg-muted disabled:opacity-40"
+                        >
+                          Down
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveExercise(exIdx)}
+                          className="p-1 text-destructive hover:bg-destructive/10 rounded"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <input
+                        type="text"
+                        value={ex.title}
+                        onChange={(e) => handleUpdateExercise(exIdx, 'title', e.target.value)}
+                        placeholder="Exercise Title"
+                        className="px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground"
+                      />
+                      <select
+                        value={ex.programmingLanguage}
+                        onChange={(e) =>
+                          handleUpdateExercise(exIdx, 'programmingLanguage', e.target.value)
+                        }
+                        className="px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground"
+                      >
+                        {LANGUAGES.map((l) => (
+                          <option key={l.value} value={l.value}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="1"
+                          value={ex.marks}
+                          onChange={(e) =>
+                            handleUpdateExercise(exIdx, 'marks', Number(e.target.value) || 10)
+                          }
+                          className="w-24 px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground"
+                        />
+                        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={ex.isRequired !== false}
+                            onChange={(e) =>
+                              handleUpdateExercise(exIdx, 'isRequired', e.target.checked)
+                            }
+                          />
+                          <span>Required</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={2}
+                      value={ex.instructions || ex.description || ''}
+                      onChange={(e) => handleUpdateExercise(exIdx, 'instructions', e.target.value)}
+                      placeholder="Exercise instructions..."
+                      className="w-full p-2 text-xs rounded border border-border bg-background text-foreground"
+                    />
+
+                    <textarea
+                      rows={3}
+                      value={ex.starterCode || ''}
+                      onChange={(e) => handleUpdateExercise(exIdx, 'starterCode', e.target.value)}
+                      placeholder="Exercise starter code..."
+                      className="w-full p-2 font-mono text-xs rounded border border-border bg-background text-foreground"
+                    />
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-mono text-muted-foreground">
+                          Exercise Test Cases ({ex.testCases?.length || 0})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAddExerciseTestCase(exIdx)}
+                          className="px-2 py-1 text-[11px] rounded border border-border hover:bg-muted"
+                        >
+                          + Add Test Case
+                        </button>
+                      </div>
+                      {(ex.testCases || []).map((tc, tcIdx) => (
+                        <div key={tcIdx} className="p-2.5 rounded border border-border bg-background space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              value={tc.name}
+                              onChange={(e) =>
+                                handleUpdateExerciseTestCase(exIdx, tcIdx, 'name', e.target.value)
+                              }
+                              className="flex-1 px-2 py-1 text-xs rounded border border-border bg-background"
+                            />
+                            <label className="flex items-center gap-1 text-[11px]">
+                              <input
+                                type="checkbox"
+                                checked={tc.isHidden}
+                                onChange={(e) =>
+                                  handleUpdateExerciseTestCase(
+                                    exIdx,
+                                    tcIdx,
+                                    'isHidden',
+                                    e.target.checked
+                                  )
+                                }
+                              />
+                              <span>Hidden</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveExerciseTestCase(exIdx, tcIdx)}
+                              className="text-destructive text-xs px-1"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={tc.input}
+                              onChange={(e) =>
+                                handleUpdateExerciseTestCase(exIdx, tcIdx, 'input', e.target.value)
+                              }
+                              placeholder="stdin"
+                              className="px-2 py-1 font-mono text-xs rounded border border-border bg-background"
+                            />
+                            <input
+                              type="text"
+                              value={tc.expectedOutput}
+                              onChange={(e) =>
+                                handleUpdateExerciseTestCase(
+                                  exIdx,
+                                  tcIdx,
+                                  'expectedOutput',
+                                  e.target.value
+                                )
+                              }
+                              placeholder="expected stdout"
+                              className="px-2 py-1 font-mono text-xs rounded border border-border bg-background"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground italic">
+                No sub-exercises added. This activity will behave as a single-exercise coding assignment.
+              </p>
+            )}
+          </Card>
+        )}
+
+        {/* Assignment Reference Attachments */}
+        <Card className="p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-border pb-2">
+            <h2 className="text-sm font-semibold uppercase tracking-wider font-mono text-muted-foreground flex items-center gap-2">
+              <Paperclip className="w-4 h-4 text-primary" />
+              <span>Assignment Attachments ({attachments.length})</span>
+            </h2>
+            {isEditing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleOpenNewAttachment}
+                className="text-xs h-7 px-2.5 gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Upload Attachment</span>
+              </Button>
+            )}
+          </div>
+
+          {!isEditing ? (
+            <p className="text-xs text-muted-foreground italic">
+              Save this assignment as a draft first to upload PDF specs, starter code files, or lecture videos.
+            </p>
+          ) : attachments.length === 0 ? (
+            <p className="text-xs text-muted-foreground italic">
+              No attachments uploaded yet. Upload reference PDFs, datasets, starter files, or videos for students.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {attachments.map((att) => (
+                <div
+                  key={att._id}
+                  className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-foreground truncate">{att.title}</span>
+                      <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                        ({att.type || 'FILE'})
+                      </span>
+                      <span
+                        className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                          att.status === 'DRAFT'
+                            ? 'bg-amber-500/10 text-amber-500'
+                            : 'bg-emerald-500/10 text-emerald-500'
+                        }`}
+                      >
+                        {att.status || 'PUBLISHED'}
+                      </span>
+                    </div>
+                    {att.description && (
+                      <p className="text-[11px] text-muted-foreground truncate">{att.description}</p>
+                    )}
+                    {att.originalName && (
+                      <p className="text-[11px] font-mono text-muted-foreground truncate">
+                        {att.originalName}
+                        {att.fileSize ? ` (${formatAttachmentSize(att.fileSize)})` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditAttachment(att)}
+                      className="text-muted-foreground hover:text-primary cursor-pointer p-1"
+                      title="Edit Attachment"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAttachment(att)}
+                      className="text-muted-foreground hover:text-destructive cursor-pointer p-1"
+                      title="Delete Attachment"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
         {/* Bottom Save / Publish Bar */}
         <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
           <Button
@@ -709,6 +1248,149 @@ export default function TeacherAssignmentEditor() {
           </Button>
         </div>
       </div>
+
+      {/* Upload / Edit Attachment Modal */}
+      {isAttachmentModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-card border border-border rounded-xl shadow-xl overflow-hidden animate-fade-up">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+              <h3 className="font-semibold text-foreground text-base">
+                {editingAttachmentId ? 'Edit Assignment Attachment' : 'Upload Assignment Attachment'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAttachmentModalOpen(false);
+                  resetAttachmentModal();
+                }}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAttachment} className="p-6 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                  Attachment Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Lab Specification PDF"
+                  value={attachmentForm.title}
+                  onChange={(e) => setAttachmentForm({ ...attachmentForm, title: e.target.value })}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                  Description (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Short instructions or notes for students..."
+                  value={attachmentForm.description}
+                  onChange={(e) =>
+                    setAttachmentForm({ ...attachmentForm, description: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                  Visibility
+                </label>
+                <select
+                  value={attachmentForm.status}
+                  onChange={(e) => setAttachmentForm({ ...attachmentForm, status: e.target.value })}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                >
+                  <option value="PUBLISHED">Published (Visible to Students)</option>
+                  <option value="DRAFT">Draft (Hidden from Students)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground uppercase tracking-wider font-mono">
+                  {editingAttachmentId ? 'Replace File (Optional)' : 'Select File *'}
+                </label>
+                <label className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-border bg-muted/20 hover:bg-muted/40 cursor-pointer text-xs">
+                  <Upload className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <span className="truncate text-foreground">
+                    {selectedAttachmentFile
+                      ? `${selectedAttachmentFile.name} (${formatAttachmentSize(selectedAttachmentFile.size)})`
+                      : 'Choose PDF, doc, code, or video file...'}
+                  </span>
+                  <input
+                    type="file"
+                    className="hidden"
+                    accept=".pdf,.txt,.doc,.docx,.py,.js,.ts,.java,.cpp,.c,.html,.css,.json,.mp4,.webm"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      setSelectedAttachmentFile(file);
+                      setAttachmentError(null);
+                      if (file && !attachmentForm.title.trim()) {
+                        setAttachmentForm((prev) => ({
+                          ...prev,
+                          title: file.name.replace(/\.[^/.]+$/, ''),
+                        }));
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+
+              {uploadingAttachment && selectedAttachmentFile && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] font-mono text-muted-foreground">
+                    <span>Uploading attachment...</span>
+                    <span>{attachmentProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full bg-primary transition-all duration-150"
+                      style={{ width: `${attachmentProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {attachmentError && (
+                <div className="p-2.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs">
+                  {attachmentError}
+                </div>
+              )}
+
+              <div className="pt-4 flex items-center justify-end gap-2 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadingAttachment}
+                  onClick={() => {
+                    setIsAttachmentModalOpen(false);
+                    resetAttachmentModal();
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={uploadingAttachment}>
+                  {uploadingAttachment
+                    ? selectedAttachmentFile
+                      ? `Uploading ${attachmentProgress}%`
+                      : 'Saving...'
+                    : editingAttachmentId
+                      ? 'Save Attachment'
+                      : 'Upload Attachment'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

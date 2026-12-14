@@ -108,7 +108,7 @@ export default function StudentDashboard() {
       icon: Award,
       description: 'Completed Module 02: Computational Complexity & Big-O Notation',
       time: '3 days ago',
-      meta: 'LMS Certificate Ready',
+      meta: 'Course Progress Active',
     },
   ];
 
