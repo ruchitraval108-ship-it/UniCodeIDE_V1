@@ -128,6 +128,37 @@ export function InteractiveTerminal({ workspaceId, files = [], activeFilePath = 
     termRef.current = term;
     fitAddonRef.current = fitAddon;
 
+    // Support Ctrl+C (copy when selected, SIGINT otherwise) and Ctrl+V / Ctrl+Shift+V paste
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type !== 'keydown') return true;
+
+      const isCtrlOrMeta = ev.ctrlKey || ev.metaKey;
+      const key = ev.key.toLowerCase();
+
+      if (isCtrlOrMeta && key === 'c' && (term.hasSelection() || ev.shiftKey)) {
+        const selected = term.getSelection();
+        if (selected) {
+          navigator.clipboard?.writeText(selected).catch(() => {});
+          term.clearSelection();
+        }
+        return false;
+      }
+
+      if (isCtrlOrMeta && key === 'v') {
+        navigator.clipboard
+          ?.readText()
+          .then((text) => {
+            if (text && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+              wsRef.current.send(JSON.stringify({ type: 'input', data: text }));
+            }
+          })
+          .catch(() => {});
+        return false;
+      }
+
+      return true;
+    });
+
     const disposable = term.onData((data) => {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'input', data }));
@@ -271,6 +302,25 @@ export function InteractiveTerminal({ workspaceId, files = [], activeFilePath = 
       <div
         ref={containerRef}
         onClick={() => termRef.current?.focus()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const term = termRef.current;
+          if (!term) return;
+          if (term.hasSelection()) {
+            navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+            term.clearSelection();
+          } else {
+            navigator.clipboard
+              ?.readText()
+              .then((text) => {
+                if (text && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                  wsRef.current.send(JSON.stringify({ type: 'input', data: text }));
+                }
+              })
+              .catch(() => {});
+          }
+          term.focus();
+        }}
         className="flex-1 w-full min-h-[130px] rounded-lg bg-[#09090b] border border-border p-1.5 overflow-hidden cursor-text"
       />
     </div>
