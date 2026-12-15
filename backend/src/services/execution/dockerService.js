@@ -13,6 +13,7 @@ import {
 import { LANGUAGE_RUNTIMES, resolveEntryFile } from './languageRuntimes.js';
 import { ENV } from '../../config/env.js';
 import { checkPistonHealth, runPistonSandbox } from './pistonService.js';
+import { checkLocalRunnerHealth, runLocalSandbox } from './localRunnerService.js';
 
 const execAsync = promisify(exec);
 
@@ -558,10 +559,27 @@ export async function sweepOrphanContainers() {
 }
 
 /**
- * Checks active execution engine availability (Docker-first with Piston fallback in 'auto' mode)
+ * Checks active execution engine availability:
+ * - 'docker': Docker daemon only
+ * - 'local': In-container compilers only
+ * - 'piston': Remote Piston API only
+ * - 'auto' (default): Docker first -> In-container compilers -> Piston fallback
  */
 export async function checkExecutionEngineHealth(force = false) {
   const mode = ENV.EXECUTION_MODE;
+
+  if (mode === 'local') {
+    const local = await checkLocalRunnerHealth(force);
+    return {
+      isAvailable: local.isAvailable,
+      activeEngine: local.isAvailable ? 'local' : null,
+      version: local.isAvailable ? `local (${local.availableLanguages.join(', ')})` : null,
+      error: local.error,
+      docker: { available: false, version: null, error: 'Skipped (EXECUTION_MODE=local)' },
+      local,
+      piston: null,
+    };
+  }
 
   if (mode === 'piston') {
     const piston = await checkPistonHealth(force);
@@ -571,6 +589,7 @@ export async function checkExecutionEngineHealth(force = false) {
       version: piston.isAvailable ? `piston (${piston.runtimeCount} runtimes)` : null,
       error: piston.error,
       docker: { available: false, version: null, error: 'Skipped (EXECUTION_MODE=piston)' },
+      local: null,
       piston,
     };
   }
@@ -583,24 +602,40 @@ export async function checkExecutionEngineHealth(force = false) {
       version: docker.version,
       error: docker.error,
       docker: { available: docker.isAvailable, version: docker.version, error: docker.error },
+      local: null,
       piston: null,
     };
   }
 
-  // Auto fallback to Piston when Docker daemon is unavailable (e.g. Railway)
+  // Auto fallback 1: In-container compilers (works on Railway with $0 cost)
+  const local = await checkLocalRunnerHealth(force);
+  if (local.isAvailable) {
+    return {
+      isAvailable: true,
+      activeEngine: 'local',
+      version: `local (${local.availableLanguages.join(', ')})`,
+      error: null,
+      docker: { available: false, version: null, error: docker.error },
+      local,
+      piston: null,
+    };
+  }
+
+  // Auto fallback 2: Remote Piston API (e.g. self-hosted Piston URL)
   const piston = await checkPistonHealth(force);
   return {
     isAvailable: piston.isAvailable,
     activeEngine: piston.isAvailable ? 'piston' : null,
     version: piston.isAvailable ? `piston (${piston.runtimeCount} runtimes)` : null,
-    error: piston.isAvailable ? null : `Docker: ${docker.error}; Piston: ${piston.error}`,
+    error: piston.isAvailable ? null : `Docker: ${docker.error}; Local: ${local.error}; Piston: ${piston.error}`,
     docker: { available: false, version: null, error: docker.error },
+    local,
     piston,
   };
 }
 
 /**
- * Unified sandbox runner: uses Docker if available, otherwise falls back to Piston
+ * Unified sandbox runner: uses Docker if available, then in-container compilers, then Piston
  */
 export async function runCodeSandbox(options) {
   const health = await checkExecutionEngineHealth();
@@ -609,6 +644,10 @@ export async function runCodeSandbox(options) {
     error.code = 'EXECUTION_ENGINE_UNAVAILABLE';
     error.statusCode = 503;
     throw error;
+  }
+
+  if (health.activeEngine === 'local') {
+    return runLocalSandbox(options);
   }
 
   if (health.activeEngine === 'piston') {

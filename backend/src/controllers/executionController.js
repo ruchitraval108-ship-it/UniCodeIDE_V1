@@ -80,6 +80,7 @@ export const getExecutionEngineHealth = async (req, res, next) => {
         version: health.version,
         error: health.docker?.error ?? health.error,
       },
+      local: health.local || null,
       piston: health.piston || null,
       queue: metrics,
     });
