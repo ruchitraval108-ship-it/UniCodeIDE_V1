@@ -5,7 +5,7 @@ import { Enrollment } from '../models/Enrollment.js';
 import { Workspace } from '../models/Workspace.js';
 import { ExecutionJob } from '../models/ExecutionJob.js';
 import { ExecutionResult } from '../models/ExecutionResult.js';
-import { checkDockerHealth } from '../services/execution/dockerService.js';
+import { checkExecutionEngineHealth } from '../services/execution/dockerService.js';
 import { executionQueue } from '../services/execution/executionQueue.js';
 import { EXECUTION_DEFAULTS } from '../services/execution/executionSecurity.js';
 import { computeSourceHash } from '../utils/sourceHash.js';
@@ -302,7 +302,7 @@ export const submitSolution = async (req, res) => {
       };
       await submission.save();
     } else {
-      const dockerHealth = await checkDockerHealth();
+      const dockerHealth = await checkExecutionEngineHealth();
       if (!dockerHealth.isAvailable) {
         submission.executionResult = {
           status: 'UNAVAILABLE',

@@ -10,7 +10,7 @@ import { ExecutionJob } from '../models/ExecutionJob.js';
 import { Workspace } from '../models/Workspace.js';
 import { getDBStatus } from '../config/db.js';
 import { ENV } from '../config/env.js';
-import { checkDockerHealth } from '../services/execution/dockerService.js';
+import { checkExecutionEngineHealth } from '../services/execution/dockerService.js';
 import { EXECUTION_DEFAULTS } from '../services/execution/executionSecurity.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 
@@ -573,7 +573,7 @@ export const getPlatformHealth = async (req, res, next) => {
     const dbConnected = getDBStatus();
     let dockerHealth = { available: false, message: 'Not checked' };
     try {
-      dockerHealth = await checkDockerHealth();
+      dockerHealth = await checkExecutionEngineHealth();
     } catch (err) {
       dockerHealth = { available: false, message: err.message };
     }

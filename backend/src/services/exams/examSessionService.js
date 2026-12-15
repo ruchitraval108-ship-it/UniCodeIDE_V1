@@ -4,7 +4,7 @@ import { ExamSubmission } from '../../models/ExamSubmission.js';
 import { Workspace } from '../../models/Workspace.js';
 import { Enrollment } from '../../models/Enrollment.js';
 import { ProctoringEvent } from '../../models/ProctoringEvent.js';
-import { runDockerSandbox } from '../execution/dockerService.js';
+import { runCodeSandbox } from '../execution/dockerService.js';
 import { runAssignmentTests } from '../execution/testRunner.js';
 import { maskHiddenTests } from '../execution/executionSecurity.js';
 import { LANGUAGE_RUNTIMES } from '../execution/languageRuntimes.js';
@@ -493,7 +493,7 @@ export class ExamSessionService {
       }
     } else {
       // Single run
-      execResult = await runDockerSandbox({
+      execResult = await runCodeSandbox({
         jobId: `exam_${session._id}_${questionId}_${Date.now()}`,
         language: workspace.language,
         files: workspace.files,
