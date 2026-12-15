@@ -1,6 +1,7 @@
 import app from './app.js';
 import { ENV } from './config/env.js';
 import { connectDB } from './config/db.js';
+import { attachTerminalWebSocketServer } from './services/terminal/terminalWsServer.js';
 
 const startServer = async () => {
   // Attempt DB connection
@@ -10,6 +11,9 @@ const startServer = async () => {
     console.log(`[Server] UniCodeIDE API running in ${ENV.NODE_ENV} mode on port ${ENV.PORT}`);
     console.log(`[Server] Health check: http://localhost:${ENV.PORT}/api/health`);
   });
+
+  // Attach interactive WebSocket terminal server (/ws/terminal)
+  attachTerminalWebSocketServer(server);
 
   // Graceful shutdown handling
   const shutdown = () => {

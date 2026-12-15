@@ -22,12 +22,19 @@ import {
   Maximize2,
   Minimize2,
   Trash2,
+  Globe,
+  Monitor,
+  Smartphone,
+  RefreshCw,
 } from 'lucide-react';
 import { EXECUTION_UI_STATES } from '../../hooks/useCodeExecution';
+import { InteractiveTerminal } from './InteractiveTerminal';
+import { buildWebPreviewDocument } from '../../utils/webPreviewUtils';
 
 export function WorkspaceOutputPanel({
   workspace,
   files = [],
+  activeFilePath = '',
   executionState = 'IDLE',
   isRunning = false,
   executionResult = null,
@@ -42,6 +49,15 @@ export function WorkspaceOutputPanel({
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [stdinInput, setStdinInput] = useState('');
+  const [showStdin, setShowStdin] = useState(false);
+  const [previewDevice, setPreviewDevice] = useState('desktop');
+  const [previewKey, setPreviewKey] = useState(0);
+
+  const previewHtml = React.useMemo(
+    () => buildWebPreviewDocument(files, activeFilePath),
+    [files, activeFilePath]
+  );
 
   const panelHeightRef = useRef(panelHeight);
   panelHeightRef.current = panelHeight;
@@ -211,6 +227,21 @@ export function WorkspaceOutputPanel({
 
           <button
             onClick={() => {
+              setActiveTab('preview');
+              setIsMinimized(false);
+            }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              activeTab === 'preview'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Globe className={`h-3.5 w-3.5 ${previewHtml ? 'text-emerald-500' : ''}`} />
+            <span>Preview</span>
+          </button>
+
+          <button
+            onClick={() => {
               setActiveTab('problems');
               setIsMinimized(false);
             }}
@@ -318,6 +349,46 @@ export function WorkspaceOutputPanel({
           {/* 1. OUTPUT TAB */}
           {activeTab === 'output' && (
             <div className="space-y-2 select-text">
+              {/* Optional Standard Input (stdin) for batch Run */}
+              <div className="rounded-lg border border-border/60 bg-muted/20 overflow-hidden">
+                <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowStdin((v) => !v)}
+                    className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground font-medium cursor-pointer"
+                  >
+                    {showStdin ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3 rotate-90" />}
+                    <span>Program Input (stdin)</span>
+                    {stdinInput.trim() && (
+                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 text-[10px]">
+                        Configured
+                      </span>
+                    )}
+                  </button>
+                  {onRunCode && (
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => onRunCode(stdinInput)}
+                      className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 disabled:opacity-40 text-[11px] font-medium cursor-pointer"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      <span>Run with Input</span>
+                    </button>
+                  )}
+                </div>
+                {showStdin && (
+                  <div className="px-2.5 pb-2">
+                    <textarea
+                      value={stdinInput}
+                      onChange={(e) => setStdinInput(e.target.value)}
+                      rows={3}
+                      placeholder="Enter input lines for input(), cin, Scanner, or scanf (one per line)..."
+                      className="w-full rounded bg-background border border-border p-2 text-xs font-mono text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+                )}
+              </div>
               {isRunning && (
               <div className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-500">
                 <Clock className="h-4 w-4 animate-spin" />
@@ -542,29 +613,79 @@ export function WorkspaceOutputPanel({
           </div>
         )}
 
-        {/* 3. TERMINAL TAB */}
+        {/* 3. INTERACTIVE TERMINAL TAB */}
         {activeTab === 'terminal' && (
-          <div className="space-y-3">
-            <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1">
-              <div className="flex items-center gap-2 text-primary font-semibold text-xs">
-                <Cpu className="h-4 w-4" />
-                <span>Sandbox Terminal Environment</span>
+          <div className="h-full min-h-[160px]">
+            <InteractiveTerminal
+              workspaceId={workspace?._id}
+              files={files}
+              activeFilePath={activeFilePath}
+            />
+          </div>
+        )}
+
+        {/* 3B. WEBSITE LIVE PREVIEW TAB */}
+        {activeTab === 'preview' && (
+          <div className="flex flex-col h-full min-h-[180px] gap-2">
+            <div className="flex items-center justify-between px-2 py-1.5 rounded-md bg-muted/30 border border-border/60 text-[11px]">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Globe className="h-3.5 w-3.5 text-emerald-500" />
+                <span>Sandboxed Website Preview (HTML / CSS / JS)</span>
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Commands execute inside an isolated temporary container. They cannot access the UniCodeIDE host system or student database.
-              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewDevice('desktop')}
+                  className={`p-1 rounded cursor-pointer ${
+                    previewDevice === 'desktop' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                  title="Desktop View"
+                >
+                  <Monitor className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDevice('mobile')}
+                  className={`p-1 rounded cursor-pointer ${
+                    previewDevice === 'mobile' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                  title="Mobile View (375px)"
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewKey((k) => k + 1)}
+                  className="flex items-center gap-1 px-2 py-1 rounded bg-muted hover:bg-muted/80 text-foreground font-medium cursor-pointer"
+                  title="Reload Preview"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Refresh</span>
+                </button>
+              </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-black text-emerald-400 font-mono text-xs space-y-2 border border-border min-h-[100px] select-text">
-              <p className="text-muted-foreground">UniCodeIDE Sandbox Terminal [Interactive PTY]</p>
-              <p className="text-muted-foreground">Environment: Alpine Linux • Network: None • User: sandbox</p>
-              <div className="flex items-center gap-2 text-foreground">
-                <span className="text-emerald-500 font-bold">$</span>
-                <span className="text-muted-foreground italic">
-                  Run commands using the Run button in the header or start an interactive session.
-                </span>
+            {previewHtml ? (
+              <div className="flex-1 flex justify-center bg-zinc-950/60 border border-border rounded-lg overflow-hidden p-1">
+                <iframe
+                  key={previewKey}
+                  title="Website Live Preview"
+                  srcDoc={previewHtml}
+                  sandbox="allow-scripts"
+                  className={`h-full bg-white rounded transition-all ${
+                    previewDevice === 'mobile' ? 'w-[375px] max-w-full border border-border' : 'w-full'
+                  }`}
+                />
               </div>
-            </div>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-4 rounded-lg border border-dashed border-border text-muted-foreground space-y-1">
+                <Globe className="h-6 w-6 text-muted-foreground/60 mb-1" />
+                <p className="text-xs font-medium text-foreground">No HTML file found in this workspace</p>
+                <p className="text-[11px] max-w-md">
+                  Create an <code className="text-emerald-400">index.html</code> (along with optional <code className="text-emerald-400">styles.css</code> and <code className="text-emerald-400">script.js</code>) in the Explorer to preview your website live here.
+                </p>
+              </div>
+            )}
           </div>
         )}
 

@@ -157,11 +157,12 @@ export function CloudWorkspacePage() {
 
   const currentLanguage = selectedLanguage || detectLanguageFromFileName(activeFilePath);
 
-  const handleRunCode = async () => {
+  const handleRunCode = async (stdinInput = '') => {
     if (syncState === SYNC_STATES.PENDING || syncState === SYNC_STATES.OFFLINE) {
       await performSave(true);
     }
-    runCode(workspace?._id, workspace?.revision, '', activeFilePath, currentLanguage);
+    const safeStdin = typeof stdinInput === 'string' ? stdinInput : '';
+    runCode(workspace?._id, workspace?.revision, safeStdin, activeFilePath, currentLanguage);
   };
 
   const handleRunTests = async () => {
@@ -635,6 +636,7 @@ export function CloudWorkspacePage() {
           <WorkspaceOutputPanel
             workspace={workspace}
             files={files}
+            activeFilePath={activeFilePath}
             executionState={executionState}
             isRunning={isExecuting}
             executionResult={executionResult}

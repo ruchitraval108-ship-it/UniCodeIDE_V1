@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { TerminalSession } from '../../models/TerminalSession.js';
 import { Workspace } from '../../models/Workspace.js';
 import { Exam } from '../../models/Exam.js';
-import { checkDockerHealth, killAndRemoveContainer } from '../execution/dockerService.js';
+import { checkExecutionEngineHealth, killAndRemoveContainer } from '../execution/dockerService.js';
 
 export const TERMINAL_DEFAULTS = {
   IDLE_TIMEOUT_MS: parseInt(process.env.TERMINAL_IDLE_TIMEOUT_MS, 10) || 5 * 60 * 1000, // 5 minutes
@@ -55,8 +55,8 @@ export class TerminalService {
       }
     }
 
-    // 2. Docker availability check
-    const health = await checkDockerHealth();
+    // 2. Execution engine availability check
+    const health = await checkExecutionEngineHealth();
     if (!health.isAvailable) {
       const err = new Error('Terminal code execution temporarily unavailable. Docker engine is not accessible.');
       err.code = 'EXECUTION_ENGINE_UNAVAILABLE';
