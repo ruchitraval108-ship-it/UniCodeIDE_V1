@@ -24,13 +24,46 @@ function sendJson(ws, payload) {
   }
 }
 
-function spawnInteractiveShell(stageDir) {
+function buildWindowsCompatRc() {
+  return `export PS1='C:\\\\workspace> '
+alias cls='clear'
+alias dir='ls -l'
+alias type='cat'
+alias del='rm -f'
+alias copy='cp'
+alias move='mv'
+alias python='python3'
+
+command_not_found_handle() {
+  local cmd="$1"
+  shift
+  if [ -f "$cmd" ]; then
+    case "$cmd" in
+      *.js|*.mjs|*.cjs) node "$cmd" "$@" ; return $? ;;
+      *.py) python3 "$cmd" "$@" ; return $? ;;
+      *.c) gcc "$cmd" -o _out && ./_out "$@" ; return $? ;;
+      *.cpp|*.cc|*.cxx) g++ "$cmd" -o _out && ./_out "$@" ; return $? ;;
+      *.java)
+        local cls="\${cmd##*/}"
+        cls="\${cls%.java}"
+        javac "$cmd" && java "$cls" "$@"
+        return $?
+        ;;
+      *.sh|*.bash) bash "$cmd" "$@" ; return $? ;;
+    esac
+  fi
+  echo "'$cmd' is not recognized as an internal or external command, operable program or batch file." >&2
+  return 127
+}
+`;
+}
+
+async function spawnInteractiveShell(stageDir) {
   const safeEnv = {
     ...SAFE_ENV_VARS,
     PATH: process.env.PATH || SAFE_ENV_VARS.PATH,
     HOME: stageDir,
     TERM: 'xterm-256color',
-    PS1: 'sandbox:\\w$ ',
   };
 
   if (process.platform === 'win32') {
@@ -42,11 +75,14 @@ function spawnInteractiveShell(stageDir) {
     });
   }
 
+  // Write Windows-compatible bashrc (cls, dir, type, del, copy, move, and direct file execution)
+  await fs.writeFile(path.join(stageDir, '.bashrc'), buildWindowsCompatRc(), 'utf8');
+
   // On Linux/Railway Alpine, Python's stdlib pty gives a real PTY with zero native npm addons
   const ptyScript = [
     'import pty, os',
-    'shell = "/bin/bash" if os.path.exists("/bin/bash") else "/bin/sh"',
-    'pty.spawn([shell])',
+    'shell = ["/bin/bash", "--rcfile", ".bashrc"] if os.path.exists("/bin/bash") else ["/bin/sh"]',
+    'pty.spawn(shell)',
   ].join('; ');
 
   return spawn('python3', ['-c', ptyScript], {
@@ -168,7 +204,7 @@ export function attachTerminalWebSocketServer(httpServer) {
       const sessionId = `term_${crypto.randomBytes(8).toString('hex')}`;
       stageDir = await stageWorkspaceFiles(sessionId, workspace.files || [], workspace.language);
 
-      child = spawnInteractiveShell(stageDir);
+      child = await spawnInteractiveShell(stageDir);
       resetIdleTimer();
 
       maxLifeTimer = setTimeout(() => {
