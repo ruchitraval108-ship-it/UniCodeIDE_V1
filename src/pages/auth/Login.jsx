@@ -177,7 +177,7 @@ export default function Login() {
                   disabled={loading}
                   className="p-2 rounded border border-border/80 bg-muted/30 hover:bg-muted/70 text-left text-xs transition-colors flex flex-col cursor-pointer"
                 >
-                  <span className="font-semibold text-foreground truncate">{account.name.split(' ')[0]}</span>
+                  <span className="font-semibold text-foreground truncate">{account.name}</span>
                   <span className="text-[10px] text-muted-foreground capitalize font-mono">
                     {account.role.replace('_', ' ').toLowerCase()}
                   </span>
