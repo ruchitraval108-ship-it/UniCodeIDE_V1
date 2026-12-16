@@ -22,6 +22,7 @@ export function FileExplorer({
   onCreateFolder,
   onRenameFile,
   onDeleteFile,
+  onDeleteFolder,
 }) {
   const [collapsedFolders, setCollapsedFolders] = useState({});
   const [selectedFolder, setSelectedFolder] = useState('');
@@ -204,6 +205,24 @@ export function FileExplorer({
             >
               <FolderPlus className="h-3.5 w-3.5" />
             </button>
+            {onDeleteFolder && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (window.confirm(`Delete folder "${folder.path}" and all files inside it?`)) {
+                    if (selectedFolder === folder.path || selectedFolder.startsWith(`${folder.path}/`)) {
+                      setSelectedFolder('');
+                    }
+                    onDeleteFolder(folder.path);
+                  }
+                }}
+                className="p-0.5 hover:text-rose-500 rounded"
+                title={`Delete Folder ${folder.name}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 

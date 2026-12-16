@@ -374,6 +374,22 @@ export function CloudWorkspacePage() {
     triggerChange(nextFiles, nextActive);
   };
 
+  const handleDeleteFolder = (folderPath) => {
+    const prefix = `${folderPath}/`;
+    const nextFiles = files.filter((f) => !f.path.startsWith(prefix));
+    if (nextFiles.length === 0) {
+      alert('Cannot delete the only remaining folder/files in the workspace.');
+      return;
+    }
+    setFiles(nextFiles);
+    setOpenTabs((prev) => prev.filter((p) => !p.startsWith(prefix)));
+    const nextActive = activeFilePath.startsWith(prefix)
+      ? nextFiles.find((f) => f.name !== '.keep')?.path || nextFiles[0]?.path || ''
+      : activeFilePath;
+    setActiveFilePath(nextActive);
+    triggerChange(nextFiles, nextActive);
+  };
+
   // 4. Reset to Starter Code
   const handleResetToStarter = async () => {
     if (!workspace?._id) return;
@@ -631,6 +647,7 @@ export function CloudWorkspacePage() {
             onCreateFolder={handleCreateFolder}
             onRenameFile={handleRenameFile}
             onDeleteFile={handleDeleteFile}
+            onDeleteFolder={handleDeleteFolder}
           />
         )}
 
