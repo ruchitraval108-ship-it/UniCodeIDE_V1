@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticateToken } from '../middleware/authMiddleware.js';
 import {
   getWorkspaces,
+  createPracticeWorkspace,
   getOrCreateAssignmentWorkspace,
   getOrCreatePracticeWorkspace,
   getWorkspaceById,
@@ -16,6 +17,7 @@ const router = Router();
 router.use(authenticateToken);
 
 router.get('/', getWorkspaces);
+router.post('/', createPracticeWorkspace);
 router.get('/practice/default', getOrCreatePracticeWorkspace);
 router.get('/assignment/:assignmentId', getOrCreateAssignmentWorkspace);
 router.get('/:id', getWorkspaceById);

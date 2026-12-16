@@ -1,7 +1,18 @@
 import JSZip from 'jszip';
 
-const IGNORED_PATH_SEGMENTS = ['node_modules', '.git', 'dist', 'build', '.next', '__pycache__'];
+const IGNORED_PATH_SEGMENTS = [
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.next',
+  '__pycache__',
+  'coverage',
+  '.cache',
+];
 const MAX_IMPORT_FILE_BYTES = 512 * 1024; // 512 KB per text/code file
+const MAX_IMPORT_FILES = 200;
+const READ_BATCH_SIZE = 20;
 
 function isIgnoredRelativePath(relPath = '') {
   const parts = relPath.split('/').filter(Boolean);
@@ -71,10 +82,11 @@ export async function downloadWorkspaceAsZip(files = [], workspaceName = 'unicod
   }
 
   const blob = await zip.generateAsync({ type: 'blob' });
-  const safeName = (workspaceName || 'unicodeide-workspace')
-    .toLowerCase()
-    .replace(/[^a-z0-9-_]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'workspace';
+  const safeName =
+    (workspaceName || 'unicodeide-workspace')
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'workspace';
 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -87,47 +99,87 @@ export async function downloadWorkspaceAsZip(files = [], workspaceName = 'unicod
 }
 
 /**
- * Reads selected local files or a local folder (via webkitRelativePath) into workspace file objects.
+ * Reads selected local files or a local folder in parallel batches with progress reporting.
  */
-export async function readUploadedFiles(fileList, targetFolder = '') {
+export async function readUploadedFiles(fileList, targetFolder = '', options = {}) {
+  const { stripRootFolder = false, onProgress = null } = options;
   const incoming = Array.from(fileList || []);
-  const importedFiles = [];
-  let skippedCount = 0;
-
   const cleanPrefix = (targetFolder || '').replace(/^\/+|\/+$/g, '');
 
+  let rootFolderName = '';
+  const candidates = [];
+  let skippedCount = 0;
+
   for (const file of incoming) {
-    const rawRel = (file.webkitRelativePath || file.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!rawRel || isIgnoredRelativePath(rawRel)) {
+    const rawRel = (file.webkitRelativePath || file.name || '')
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '');
+
+    if (!rootFolderName && file.webkitRelativePath) {
+      rootFolderName = rawRel.split('/')[0] || '';
+    }
+
+    if (!rawRel || isIgnoredRelativePath(rawRel) || file.size > MAX_IMPORT_FILE_BYTES) {
       skippedCount++;
       continue;
     }
 
-    if (file.size > MAX_IMPORT_FILE_BYTES) {
+    if (candidates.length >= MAX_IMPORT_FILES) {
       skippedCount++;
       continue;
     }
 
-    try {
-      const text = await file.text();
-      if (isLikelyBinary(text)) {
+    let relPath = rawRel;
+    if (stripRootFolder && rootFolderName && relPath.startsWith(`${rootFolderName}/`)) {
+      relPath = relPath.slice(rootFolderName.length + 1);
+    }
+
+    if (!relPath) {
+      skippedCount++;
+      continue;
+    }
+
+    candidates.push({ file, relPath });
+  }
+
+  const importedFiles = [];
+  const total = candidates.length;
+
+  for (let i = 0; i < total; i += READ_BATCH_SIZE) {
+    const batch = candidates.slice(i, i + READ_BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map(async ({ file, relPath }) => {
+        try {
+          const text = await file.text();
+          if (isLikelyBinary(text)) return null;
+
+          const finalPath = cleanPrefix ? `${cleanPrefix}/${relPath}` : relPath;
+          return {
+            path: finalPath,
+            name: finalPath.split('/').pop(),
+            content: text,
+            size: text.length,
+            isEntry: false,
+            updatedAt: new Date(),
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    for (const item of results) {
+      if (item) {
+        importedFiles.push(item);
+      } else {
         skippedCount++;
-        continue;
       }
+    }
 
-      const finalPath = cleanPrefix ? `${cleanPrefix}/${rawRel}` : rawRel;
-      importedFiles.push({
-        path: finalPath,
-        name: finalPath.split('/').pop(),
-        content: text,
-        size: text.length,
-        isEntry: false,
-        updatedAt: new Date(),
-      });
-    } catch {
-      skippedCount++;
+    if (onProgress) {
+      onProgress({ processed: Math.min(i + READ_BATCH_SIZE, total), total });
     }
   }
 
-  return { importedFiles, skippedCount };
+  return { importedFiles, skippedCount, rootFolderName };
 }

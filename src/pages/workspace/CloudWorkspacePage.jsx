@@ -59,6 +59,7 @@ export function CloudWorkspacePage() {
   const [openTabs, setOpenTabs] = useState([]);
   const [selectedLanguage, setSelectedLanguage] = useState(null);
   const [showExplorer, setShowExplorer] = useState(true);
+  const [practiceWorkspaces, setPracticeWorkspaces] = useState([]);
   const [settings, setSettings] = useState({
     fontSize: 14,
     tabSize: 4,
@@ -201,11 +202,29 @@ export function CloudWorkspacePage() {
           }
         );
 
-        const initialActive = ws.activeFilePath || ws.files?.[0]?.path || 'main.py';
+        const visibleFiles = (ws.files || []).filter((f) => f.name !== '.keep');
+        const initialActive =
+          ws.activeFilePath && !ws.activeFilePath.endsWith('/.keep')
+            ? ws.activeFilePath
+            : visibleFiles[0]?.path || 'main.py';
         setActiveFilePath(initialActive);
-        setOpenTabs(ws.files?.map((f) => f.path) || [initialActive]);
+        setOpenTabs(
+          visibleFiles.length > 0
+            ? visibleFiles.slice(0, 6).map((f) => f.path)
+            : [initialActive]
+        );
       } else {
         setErrorMessage('Unable to load workspace data.');
+      }
+
+      if (!assignmentId) {
+        try {
+          const listRes = await workspaceService.getWorkspaces();
+          const practiceList = (listRes?.workspaces || []).filter((w) => w.type === 'PRACTICE');
+          setPracticeWorkspaces(practiceList);
+        } catch {
+          // Ignore project list refresh failure
+        }
       }
     } catch (err) {
       setErrorMessage(err.message || 'Failed to initialize cloud workspace.');
@@ -402,6 +421,94 @@ export function CloudWorkspacePage() {
     setActiveFilePath(firstPath);
     setOpenTabs((prev) => (prev.includes(firstPath) ? prev : [...prev, firstPath]));
     triggerChange(nextFiles, firstPath);
+  };
+
+  const applyActiveWorkspace = (ws) => {
+    setWorkspace(ws);
+    setFiles(ws.files || []);
+    setSelectedLanguage(null);
+    const visibleFiles = (ws.files || []).filter((f) => f.name !== '.keep');
+    const nextActive =
+      ws.activeFilePath && !ws.activeFilePath.endsWith('/.keep')
+        ? ws.activeFilePath
+        : visibleFiles[0]?.path || '';
+    setActiveFilePath(nextActive);
+    setOpenTabs(visibleFiles.slice(0, 6).map((f) => f.path));
+  };
+
+  const refreshPracticeWorkspaces = async () => {
+    try {
+      const listRes = await workspaceService.getWorkspaces();
+      setPracticeWorkspaces((listRes?.workspaces || []).filter((w) => w.type === 'PRACTICE'));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSwitchWorkspace = async (targetId) => {
+    if (!targetId || targetId === workspace?._id) return;
+    if (syncState === SYNC_STATES.PENDING || syncState === SYNC_STATES.OFFLINE) {
+      await performSave(true);
+    }
+    try {
+      const res = await workspaceService.getWorkspaceById(targetId);
+      if (res?.workspace) {
+        applyActiveWorkspace(res.workspace);
+      }
+    } catch (err) {
+      alert(err.message || 'Unable to switch project.');
+    }
+  };
+
+  const handleCreateProject = async (projectName) => {
+    if (syncState === SYNC_STATES.PENDING || syncState === SYNC_STATES.OFFLINE) {
+      await performSave(true);
+    }
+    try {
+      const res = await workspaceService.createWorkspace({
+        name: projectName,
+        language: currentLanguage || 'PYTHON',
+      });
+      if (res?.workspace) {
+        applyActiveWorkspace(res.workspace);
+        await refreshPracticeWorkspaces();
+      }
+    } catch (err) {
+      alert(err.message || 'Unable to create project.');
+    }
+  };
+
+  const handleOpenFolderAsProject = async (folderName, importedFiles = []) => {
+    if (syncState === SYNC_STATES.PENDING || syncState === SYNC_STATES.OFFLINE) {
+      await performSave(true);
+    }
+    try {
+      const firstJs = importedFiles.find((f) => /\.(js|jsx|ts|tsx)$/i.test(f.path));
+      const firstPy = importedFiles.find((f) => /\.py$/i.test(f.path));
+      const firstJava = importedFiles.find((f) => /\.java$/i.test(f.path));
+      const inferredLang = firstJs ? 'JAVASCRIPT' : firstPy ? 'PYTHON' : firstJava ? 'JAVA' : 'PYTHON';
+
+      const res = await workspaceService.createWorkspace({
+        name: folderName || 'Imported Project',
+        language: inferredLang,
+        files: importedFiles,
+      });
+      if (res?.workspace) {
+        applyActiveWorkspace(res.workspace);
+        await refreshPracticeWorkspaces();
+      }
+    } catch (err) {
+      alert(err.message || 'Unable to open folder as project.');
+    }
+  };
+
+  const handleDeleteProject = async (targetId) => {
+    try {
+      await workspaceService.deleteWorkspace(targetId);
+      await refreshPracticeWorkspaces();
+    } catch (err) {
+      alert(err.message || 'Unable to delete project.');
+    }
   };
 
   // 4. Reset to Starter Code
@@ -664,6 +771,13 @@ export function CloudWorkspacePage() {
             onDeleteFile={handleDeleteFile}
             onDeleteFolder={handleDeleteFolder}
             onImportFiles={handleImportLocalFiles}
+            onOpenFolderAsProject={handleOpenFolderAsProject}
+            workspaces={practiceWorkspaces}
+            activeWorkspaceId={workspace?._id || ''}
+            onSwitchWorkspace={handleSwitchWorkspace}
+            onCreateProject={handleCreateProject}
+            onDeleteProject={handleDeleteProject}
+            isAssignmentWorkspace={Boolean(activeAssignmentId)}
           />
         )}
 

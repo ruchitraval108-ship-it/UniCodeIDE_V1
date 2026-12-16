@@ -4,7 +4,7 @@ import { Course } from '../models/Course.js';
 import { Enrollment } from '../models/Enrollment.js';
 
 // Configuration Limits
-const MAX_FILES = 50;
+const MAX_FILES = 200;
 const MAX_FILE_SIZE_BYTES = 512 * 1024; // 512 KB
 const MAX_TOTAL_WORKSPACE_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -647,6 +647,81 @@ export const getWorkspaceSyncState = async (req, res) => {
         updatedAt: workspace.updatedAt,
       },
     });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const createPracticeWorkspace = async (req, res) => {
+  try {
+    const userId = req.user._id || req.user.id;
+    const universityId = req.user.universityId?._id || req.user.universityId;
+    if (!universityId) {
+      return res.status(400).json({ success: false, message: 'University association is required.' });
+    }
+
+    const {
+      name = 'New Project',
+      language = 'PYTHON',
+      files: incomingFiles = null,
+      activeFilePath: incomingActivePath = null,
+    } = req.body || {};
+
+    const upperLang = (language || 'PYTHON').toUpperCase();
+    let filesToSave = [];
+
+    if (Array.isArray(incomingFiles) && incomingFiles.length > 0) {
+      if (incomingFiles.length > MAX_FILES) {
+        return res.status(400).json({
+          success: false,
+          message: `Project cannot exceed ${MAX_FILES} files.`,
+        });
+      }
+      filesToSave = incomingFiles.map((f, idx) => ({
+        path: f.path,
+        name: f.name || f.path.split('/').pop(),
+        content: f.content || '',
+        language: f.language || detectFileLanguage(f.path),
+        size: Buffer.byteLength(f.content || '', 'utf8'),
+        isEntry: idx === 0,
+        updatedAt: new Date(),
+      }));
+    } else {
+      const entryName = getEntryFileName(upperLang);
+      const defaultContent = getDefaultTemplate(upperLang);
+      filesToSave = [
+        {
+          path: entryName,
+          name: entryName,
+          content: defaultContent,
+          language: detectFileLanguage(entryName),
+          size: Buffer.byteLength(defaultContent, 'utf8'),
+          isEntry: true,
+          updatedAt: new Date(),
+        },
+      ];
+    }
+
+    const activePath =
+      incomingActivePath ||
+      filesToSave.find((f) => f.name !== '.keep')?.path ||
+      filesToSave[0]?.path ||
+      '';
+
+    const workspace = await Workspace.create({
+      universityId,
+      ownerId: userId,
+      name: String(name).trim() || 'New Project',
+      type: 'PRACTICE',
+      language: upperLang,
+      files: filesToSave,
+      activeFilePath: activePath,
+      revision: 1,
+      lastSavedAt: new Date(),
+      lastOpenedAt: new Date(),
+    });
+
+    res.status(201).json({ success: true, workspace });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

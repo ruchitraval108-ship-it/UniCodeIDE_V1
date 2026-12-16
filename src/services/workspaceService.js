@@ -18,6 +18,10 @@ export const workspaceService = {
     return apiClient.get('/workspaces/practice/default');
   },
 
+  createWorkspace: async (payload) => {
+    return apiClient.post('/workspaces', payload);
+  },
+
   getWorkspaceById: async (id) => {
     return apiClient.get(`/workspaces/${id}`);
   },
