@@ -24,6 +24,8 @@ export function FileExplorer({
   onDeleteFile,
 }) {
   const [collapsedFolders, setCollapsedFolders] = useState({});
+  const [selectedFolder, setSelectedFolder] = useState('');
+  const [createTargetFolder, setCreateTargetFolder] = useState('');
   const [isCreatingFile, setIsCreatingFile] = useState(false);
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newPathInput, setNewPathInput] = useState('');
@@ -68,8 +70,9 @@ export function FileExplorer({
 
     files.forEach((file) => {
       const parts = file.path.split('/');
+      const isKeepPlaceholder = file.name === '.keep' || file.path.endsWith('/.keep');
       if (parts.length === 1) {
-        root.files.push(file);
+        if (!isKeepPlaceholder) root.files.push(file);
       } else {
         let currentFolder = root;
         let currentPath = '';
@@ -88,7 +91,9 @@ export function FileExplorer({
           }
           currentFolder = currentFolder.folders[folderName];
         }
-        currentFolder.files.push(file);
+        if (!isKeepPlaceholder) {
+          currentFolder.files.push(file);
+        }
       }
     });
 
@@ -97,16 +102,34 @@ export function FileExplorer({
 
   const tree = buildTree();
 
+  const startCreating = (type, targetFolder = selectedFolder) => {
+    setCreateTargetFolder(targetFolder || '');
+    setIsCreatingFile(type === 'file');
+    setIsCreatingFolder(type === 'folder');
+    setNewPathInput('');
+    if (targetFolder) {
+      setCollapsedFolders((prev) => ({ ...prev, [targetFolder]: false }));
+    }
+  };
+
   const handleCreateSubmit = (e) => {
     e.preventDefault();
     const trimmed = newPathInput.trim().replace(/^\/+|\/+$/g, '');
     if (!trimmed) return;
 
+    const fullPath = createTargetFolder && !trimmed.includes('/')
+      ? `${createTargetFolder}/${trimmed}`
+      : trimmed;
+
     if (isCreatingFile) {
-      onCreateFile(trimmed);
+      onCreateFile(fullPath);
     } else if (isCreatingFolder) {
-      // Create folder by placing a placeholder file or user-defined entry
-      onCreateFile(`${trimmed}/main.py`);
+      if (onCreateFolder) {
+        onCreateFolder(fullPath);
+      } else {
+        onCreateFile(`${fullPath}/.keep`);
+      }
+      setSelectedFolder(fullPath);
     }
 
     setNewPathInput('');
@@ -126,24 +149,62 @@ export function FileExplorer({
 
   const renderFolder = (folder) => {
     const isCollapsed = collapsedFolders[folder.path];
+    const isSelected = selectedFolder === folder.path;
 
     return (
       <div key={folder.path} className="space-y-0.5">
         <div
-          onClick={() => toggleFolder(folder.path)}
-          className="flex items-center gap-1.5 px-2 py-1 rounded text-xs text-foreground/80 hover:bg-muted/60 cursor-pointer font-medium select-none group"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedFolder(folder.path);
+            toggleFolder(folder.path);
+          }}
+          className={`flex items-center justify-between gap-1 px-2 py-1 rounded text-xs cursor-pointer font-medium select-none group transition-colors ${
+            isSelected
+              ? 'bg-primary/15 text-primary'
+              : 'text-foreground/80 hover:bg-muted/60'
+          }`}
         >
-          {isCollapsed ? (
-            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-          )}
-          {isCollapsed ? (
-            <Folder className="h-4 w-4 text-amber-500 shrink-0" />
-          ) : (
-            <FolderOpen className="h-4 w-4 text-amber-500 shrink-0" />
-          )}
-          <span className="truncate">{folder.name}</span>
+          <div className="flex items-center gap-1.5 min-w-0 truncate">
+            {isCollapsed ? (
+              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            )}
+            {isCollapsed ? (
+              <Folder className="h-4 w-4 text-amber-500 shrink-0" />
+            ) : (
+              <FolderOpen className="h-4 w-4 text-amber-500 shrink-0" />
+            )}
+            <span className="truncate">{folder.name}</span>
+          </div>
+
+          <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedFolder(folder.path);
+                startCreating('file', folder.path);
+              }}
+              className="p-0.5 hover:text-foreground rounded"
+              title={`New File in ${folder.name}`}
+            >
+              <FilePlus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedFolder(folder.path);
+                startCreating('folder', folder.path);
+              }}
+              className="p-0.5 hover:text-foreground rounded"
+              title={`New Subfolder in ${folder.name}`}
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         {!isCollapsed && (
@@ -240,24 +301,16 @@ export function FileExplorer({
         </span>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => {
-              setIsCreatingFile(true);
-              setIsCreatingFolder(false);
-              setNewPathInput('');
-            }}
+            onClick={() => startCreating('file', selectedFolder)}
             className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-            title="New File"
+            title={selectedFolder ? `New File in ${selectedFolder}` : 'New File'}
           >
             <FilePlus className="h-4 w-4" />
           </button>
           <button
-            onClick={() => {
-              setIsCreatingFolder(true);
-              setIsCreatingFile(false);
-              setNewPathInput('');
-            }}
+            onClick={() => startCreating('folder', selectedFolder)}
             className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-            title="New Folder"
+            title={selectedFolder ? `New Folder in ${selectedFolder}` : 'New Folder'}
           >
             <FolderPlus className="h-4 w-4" />
           </button>
@@ -266,11 +319,23 @@ export function FileExplorer({
 
       {/* Inline Create Input */}
       {(isCreatingFile || isCreatingFolder) && (
-        <form onSubmit={handleCreateSubmit} className="p-2 border-b border-border/50">
+        <form onSubmit={handleCreateSubmit} className="p-2 border-b border-border/50 space-y-1">
+          {createTargetFolder && (
+            <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+              <span className="truncate">In: {createTargetFolder}/</span>
+              <button
+                type="button"
+                onClick={() => setCreateTargetFolder('')}
+                className="text-primary hover:underline shrink-0 ml-1"
+              >
+                root
+              </button>
+            </div>
+          )}
           <input
             autoFocus
             type="text"
-            placeholder={isCreatingFile ? 'filename.py' : 'foldername'}
+            placeholder={isCreatingFile ? 'filename.jsx' : 'foldername'}
             value={newPathInput}
             onChange={(e) => setNewPathInput(e.target.value)}
             onBlur={() => {
@@ -285,7 +350,10 @@ export function FileExplorer({
       )}
 
       {/* File & Folder Tree */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+      <div
+        onClick={() => setSelectedFolder('')}
+        className="flex-1 overflow-y-auto p-2 space-y-0.5"
+      >
         {Object.values(tree.folders).map((folder) => renderFolder(folder))}
         {tree.files.map((file) => renderFile(file))}
       </div>

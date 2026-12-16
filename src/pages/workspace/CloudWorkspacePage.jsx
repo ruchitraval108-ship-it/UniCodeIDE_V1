@@ -323,6 +323,26 @@ export function CloudWorkspacePage() {
     triggerChange(nextFiles, newPath);
   };
 
+  const handleCreateFolder = (folderPath) => {
+    const cleanFolder = folderPath.replace(/^\/+|\/+$/g, '');
+    if (!cleanFolder) return;
+    const keepPath = `${cleanFolder}/.keep`;
+    if (files.some((f) => f.path === keepPath || f.path.startsWith(`${cleanFolder}/`))) {
+      return;
+    }
+    const keepFile = {
+      path: keepPath,
+      name: '.keep',
+      content: '',
+      size: 0,
+      isEntry: false,
+      updatedAt: new Date(),
+    };
+    const nextFiles = [...files, keepFile];
+    setFiles(nextFiles);
+    triggerChange(nextFiles, activeFilePath);
+  };
+
   const handleRenameFile = (oldPath, newPath) => {
     if (files.some((f) => f.path === newPath)) {
       alert(`A file with path "${newPath}" already exists.`);
@@ -608,7 +628,7 @@ export function CloudWorkspacePage() {
             activeFilePath={activeFilePath}
             onSelectFile={handleSelectFile}
             onCreateFile={handleCreateFile}
-            onCreateFolder={(folder) => handleCreateFile(`${folder}/index.js`)}
+            onCreateFolder={handleCreateFolder}
             onRenameFile={handleRenameFile}
             onDeleteFile={handleDeleteFile}
           />
