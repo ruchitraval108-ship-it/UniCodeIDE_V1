@@ -390,6 +390,20 @@ export function CloudWorkspacePage() {
     triggerChange(nextFiles, nextActive);
   };
 
+  const handleImportLocalFiles = (incomingFiles = []) => {
+    if (!incomingFiles.length) return;
+    const mergedMap = new Map(files.map((f) => [f.path, f]));
+    for (const file of incomingFiles) {
+      mergedMap.set(file.path, file);
+    }
+    const nextFiles = Array.from(mergedMap.values());
+    setFiles(nextFiles);
+    const firstPath = incomingFiles[0].path;
+    setActiveFilePath(firstPath);
+    setOpenTabs((prev) => (prev.includes(firstPath) ? prev : [...prev, firstPath]));
+    triggerChange(nextFiles, firstPath);
+  };
+
   // 4. Reset to Starter Code
   const handleResetToStarter = async () => {
     if (!workspace?._id) return;
@@ -641,6 +655,7 @@ export function CloudWorkspacePage() {
         {showExplorer && (
           <FileExplorer
             files={files}
+            workspaceName={workspace?.name || 'unicodeide-workspace'}
             activeFilePath={activeFilePath}
             onSelectFile={handleSelectFile}
             onCreateFile={handleCreateFile}
@@ -648,6 +663,7 @@ export function CloudWorkspacePage() {
             onRenameFile={handleRenameFile}
             onDeleteFile={handleDeleteFile}
             onDeleteFolder={handleDeleteFolder}
+            onImportFiles={handleImportLocalFiles}
           />
         )}
 

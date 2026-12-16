@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   FileCode,
   Folder,
@@ -12,10 +12,20 @@ import {
   ChevronDown,
   FileText,
   File,
+  Upload,
+  FolderUp,
+  Download,
+  FileArchive,
 } from 'lucide-react';
+import {
+  exportToLocalDirectory,
+  downloadWorkspaceAsZip,
+  readUploadedFiles,
+} from '../../utils/localFsUtils';
 
 export function FileExplorer({
   files,
+  workspaceName = 'workspace',
   activeFilePath,
   onSelectFile,
   onCreateFile,
@@ -23,6 +33,7 @@ export function FileExplorer({
   onRenameFile,
   onDeleteFile,
   onDeleteFolder,
+  onImportFiles,
 }) {
   const [collapsedFolders, setCollapsedFolders] = useState({});
   const [selectedFolder, setSelectedFolder] = useState('');
@@ -32,6 +43,52 @@ export function FileExplorer({
   const [newPathInput, setNewPathInput] = useState('');
   const [renamingPath, setRenamingPath] = useState(null);
   const [renameInput, setRenameInput] = useState('');
+  const [fsNotice, setFsNotice] = useState('');
+
+  const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
+
+  const showNotice = (msg) => {
+    setFsNotice(msg);
+    setTimeout(() => setFsNotice(''), 3000);
+  };
+
+  const handleLocalImport = async (e) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const { importedFiles, skippedCount } = await readUploadedFiles(fileList, selectedFolder);
+    e.target.value = '';
+    if (importedFiles.length > 0 && onImportFiles) {
+      onImportFiles(importedFiles);
+      showNotice(
+        `Imported ${importedFiles.length} file${importedFiles.length > 1 ? 's' : ''}${
+          skippedCount > 0 ? ` (${skippedCount} skipped)` : ''
+        }`
+      );
+    } else if (skippedCount > 0) {
+      showNotice('Skipped binary/large/ignored files.');
+    }
+  };
+
+  const handleSaveToLocalFolder = async () => {
+    try {
+      const { exportedFiles } = await exportToLocalDirectory(files);
+      showNotice(`Saved ${exportedFiles} files to local folder.`);
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      if (err?.message === 'UNSUPPORTED_FS_ACCESS') {
+        await downloadWorkspaceAsZip(files, workspaceName);
+        showNotice('Downloaded workspace ZIP.');
+      } else {
+        showNotice('Unable to write to local folder.');
+      }
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    await downloadWorkspaceAsZip(files, workspaceName);
+    showNotice('Downloaded workspace ZIP.');
+  };
 
   const toggleFolder = (folderPath) => {
     setCollapsedFolders((prev) => ({
@@ -335,6 +392,73 @@ export function FileExplorer({
           </button>
         </div>
       </div>
+
+      {/* Local PC Import / Export Bar */}
+      <div className="px-2.5 py-1.5 border-b border-border/60 bg-muted/20 flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1 px-1.5 py-1 rounded hover:bg-muted text-[10px] font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            title={selectedFolder ? `Upload files into ${selectedFolder}/` : 'Upload files from PC'}
+          >
+            <Upload className="h-3 w-3" />
+            <span>Files</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            className="flex items-center gap-1 px-1.5 py-1 rounded hover:bg-muted text-[10px] font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            title={selectedFolder ? `Upload folder into ${selectedFolder}/` : 'Upload folder from PC'}
+          >
+            <FolderUp className="h-3 w-3" />
+            <span>Folder</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleSaveToLocalFolder}
+            className="flex items-center gap-1 px-1.5 py-1 rounded hover:bg-muted text-[10px] font-medium text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
+            title="Save folder structure directly to your PC"
+          >
+            <Download className="h-3 w-3" />
+            <span>Save PC</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadZip}
+            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            title="Download workspace as .zip"
+          >
+            <FileArchive className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          onChange={handleLocalImport}
+          className="hidden"
+        />
+        <input
+          ref={folderInputRef}
+          type="file"
+          webkitdirectory=""
+          directory=""
+          multiple
+          onChange={handleLocalImport}
+          className="hidden"
+        />
+      </div>
+
+      {fsNotice && (
+        <div className="px-3 py-1 bg-emerald-500/10 border-b border-emerald-500/20 text-[10px] text-emerald-400 font-medium truncate">
+          {fsNotice}
+        </div>
+      )}
 
       {/* Inline Create Input */}
       {(isCreatingFile || isCreatingFolder) && (
