@@ -29,6 +29,7 @@ import {
   X,
   PanelLeft,
   FolderOpen,
+  FolderKanban,
   Play,
   Settings,
   ArrowLeft,
@@ -58,7 +59,7 @@ export function CloudWorkspacePage() {
   const [activeFilePath, setActiveFilePath] = useState('');
   const [openTabs, setOpenTabs] = useState([]);
   const [selectedLanguage, setSelectedLanguage] = useState(null);
-  const [showExplorer, setShowExplorer] = useState(true);
+  const [sidebarView, setSidebarView] = useState('explorer'); // 'explorer' | 'projects' | null
   const [practiceWorkspaces, setPracticeWorkspaces] = useState([]);
   const [settings, setSettings] = useState({
     fontSize: 14,
@@ -687,24 +688,29 @@ export function CloudWorkspacePage() {
           {/* Top Activity Icons */}
           <div className="flex flex-col items-center gap-2 w-full">
             <button
-              onClick={() => setShowExplorer(!showExplorer)}
+              onClick={() => setSidebarView((prev) => (prev === 'explorer' ? null : 'explorer'))}
               className={`p-2.5 rounded-lg transition-colors cursor-pointer ${
-                showExplorer
+                sidebarView === 'explorer'
                   ? 'text-primary bg-primary/10 border-l-2 border-primary'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
               }`}
-              title="Explorer (Toggle File Tree)"
+              title="Explorer (Files & Folders)"
             >
               <Files className="h-5 w-5" />
             </button>
-            <button
-              onClick={handleRunCode}
-              disabled={isExecuting}
-              className="p-2.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
-              title={`Run Code (${activeFilePath || 'Current File'})`}
-            >
-              <Play className="h-5 w-5 fill-current" />
-            </button>
+            {!activeAssignmentId && (
+              <button
+                onClick={() => setSidebarView((prev) => (prev === 'projects' ? null : 'projects'))}
+                className={`p-2.5 rounded-lg transition-colors cursor-pointer ${
+                  sidebarView === 'projects'
+                    ? 'text-primary bg-primary/10 border-l-2 border-primary'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                }`}
+                title="Projects (Switch & Manage Workspaces)"
+              >
+                <FolderKanban className="h-5 w-5" />
+              </button>
+            )}
             <button
               onClick={() => setIsSettingsOpen(true)}
               className="p-2.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer"
@@ -758,9 +764,10 @@ export function CloudWorkspacePage() {
           </div>
         </div>
 
-        {/* Left: Virtual File Tree (collapsible) */}
-        {showExplorer && (
+        {/* Left: Virtual File Tree or Projects Switcher (collapsible) */}
+        {sidebarView && (
           <FileExplorer
+            sidebarMode={sidebarView}
             files={files}
             workspaceName={workspace?.name || 'unicodeide-workspace'}
             activeFilePath={activeFilePath}

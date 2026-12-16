@@ -39,6 +39,7 @@ function formatRelativeTime(dateInput) {
 
 export function FileExplorer({
   files,
+  sidebarMode = 'explorer',
   workspaceName = 'workspace',
   activeFilePath,
   onSelectFile,
@@ -448,7 +449,101 @@ export function FileExplorer({
 
   return (
     <div className="w-56 h-full flex flex-col bg-card/40 border-r border-border select-none shrink-0 text-left">
-      {/* File Explorer Header */}
+      {sidebarMode === 'projects' && !isAssignmentWorkspace ? (
+        <>
+          {/* Dedicated Projects Switcher Panel (Conversations-style) */}
+          <div className="p-3 border-b border-border flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 text-primary" />
+              <span>Projects</span>
+            </span>
+            {onCreateProject && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreatingProject(true);
+                  setNewProjectName('');
+                }}
+                className="flex items-center gap-1 px-2 py-1 rounded bg-primary/15 hover:bg-primary/25 text-primary text-[11px] font-semibold cursor-pointer transition-colors"
+                title="Create new blank project"
+              >
+                <Plus className="h-3 w-3" />
+                <span>New</span>
+              </button>
+            )}
+          </div>
+
+          {isCreatingProject && (
+            <form onSubmit={handleCreateProjectSubmit} className="p-2 border-b border-border/50">
+              <input
+                autoFocus
+                type="text"
+                placeholder="Project name..."
+                value={newProjectName}
+                onChange={(e) => setNewProjectName(e.target.value)}
+                onBlur={() => {
+                  if (!newProjectName.trim()) setIsCreatingProject(false);
+                }}
+                className="w-full bg-background border border-primary text-xs px-2 py-1 rounded text-foreground outline-none"
+              />
+            </form>
+          )}
+
+          <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+            {workspaces.length === 0 ? (
+              <p className="text-xs text-muted-foreground px-2 py-4 text-center">
+                No saved projects yet.
+              </p>
+            ) : (
+              workspaces.map((ws) => {
+                const isCurrent = ws._id === activeWorkspaceId;
+                return (
+                  <div
+                    key={ws._id}
+                    onClick={() => !isCurrent && onSwitchWorkspace?.(ws._id)}
+                    className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs cursor-pointer transition-colors ${
+                      isCurrent
+                        ? 'bg-muted/80 text-foreground font-medium'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 truncate">
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          isCurrent ? 'bg-emerald-500' : 'bg-muted-foreground/30'
+                        }`}
+                      />
+                      <span className="truncate">{ws.name}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] text-muted-foreground/70 font-mono">
+                        {formatRelativeTime(ws.updatedAt || ws.lastSavedAt)}
+                      </span>
+                      {workspaces.length > 1 && !isCurrent && onDeleteProject && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.confirm(`Delete project "${ws.name}"?`)) {
+                              onDeleteProject(ws._id);
+                            }
+                          }}
+                          className="hidden group-hover:block p-0.5 hover:text-rose-500 rounded"
+                          title="Delete Project"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          {/* File Explorer Header */}
       <div className="p-3 border-b border-border flex items-center justify-between">
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Explorer
@@ -561,106 +656,6 @@ export function FileExplorer({
         </div>
       )}
 
-      {/* Projects / Workspaces Switcher (like Conversations sidebar) */}
-      {!isAssignmentWorkspace && workspaces.length > 0 && (
-        <div className="border-b border-border/60">
-          <div
-            onClick={() => setProjectsExpanded((v) => !v)}
-            className="px-2.5 py-1.5 flex items-center justify-between cursor-pointer hover:bg-muted/40 transition-colors"
-          >
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {projectsExpanded ? (
-                <ChevronDown className="h-3 w-3" />
-              ) : (
-                <ChevronRight className="h-3 w-3" />
-              )}
-              <Layers className="h-3 w-3 text-primary" />
-              <span>Projects ({workspaces.length})</span>
-            </div>
-            {onCreateProject && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setProjectsExpanded(true);
-                  setIsCreatingProject(true);
-                  setNewProjectName('');
-                }}
-                className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-primary/15 hover:bg-primary/25 text-primary text-[10px] font-semibold cursor-pointer"
-                title="Create new blank project"
-              >
-                <Plus className="h-3 w-3" />
-                <span>New</span>
-              </button>
-            )}
-          </div>
-
-          {projectsExpanded && (
-            <div className="px-1.5 pb-2 max-h-36 overflow-y-auto space-y-0.5">
-              {isCreatingProject && (
-                <form onSubmit={handleCreateProjectSubmit} className="px-1 py-1">
-                  <input
-                    autoFocus
-                    type="text"
-                    placeholder="Project name..."
-                    value={newProjectName}
-                    onChange={(e) => setNewProjectName(e.target.value)}
-                    onBlur={() => {
-                      if (!newProjectName.trim()) setIsCreatingProject(false);
-                    }}
-                    className="w-full bg-background border border-primary text-xs px-2 py-1 rounded text-foreground outline-none"
-                  />
-                </form>
-              )}
-
-              {workspaces.map((ws) => {
-                const isCurrent = ws._id === activeWorkspaceId;
-                return (
-                  <div
-                    key={ws._id}
-                    onClick={() => !isCurrent && onSwitchWorkspace?.(ws._id)}
-                    className={`group flex items-center justify-between gap-1.5 px-2 py-1 rounded text-xs cursor-pointer transition-colors ${
-                      isCurrent
-                        ? 'bg-muted/80 text-foreground font-medium'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0 truncate">
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                          isCurrent ? 'bg-emerald-500' : 'bg-transparent'
-                        }`}
-                      />
-                      <span className="truncate">{ws.name}</span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="text-[10px] text-muted-foreground/70 font-mono">
-                        {formatRelativeTime(ws.updatedAt || ws.lastSavedAt)}
-                      </span>
-                      {workspaces.length > 1 && !isCurrent && onDeleteProject && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (window.confirm(`Delete project "${ws.name}"?`)) {
-                              onDeleteProject(ws._id);
-                            }
-                          }}
-                          className="hidden group-hover:block p-0.5 hover:text-rose-500 rounded"
-                          title="Delete Project"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Inline Create Input */}
       {(isCreatingFile || isCreatingFolder) && (
         <form onSubmit={handleCreateSubmit} className="p-2 border-b border-border/50 space-y-1">
@@ -701,6 +696,8 @@ export function FileExplorer({
         {Object.values(tree.folders).map((folder) => renderFolder(folder))}
         {tree.files.map((file) => renderFile(file))}
       </div>
+        </>
+      )}
     </div>
   );
 }
